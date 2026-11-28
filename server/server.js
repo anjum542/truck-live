@@ -5,136 +5,97 @@ const helmet = require("helmet");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");
 
-const { connectDatabase, disconnectDatabase } = require("./config/database");
+const {
+    connectDatabase,
+    disconnectDatabase
+} = require("./config/database");
 
 const app = express();
 
-const PORT = process.env.PORT || 5000;
-
-if (!process.env.JWT_SECRET) {
-    throw new Error("JWT_SECRET is missing from environment variables.");
+if (!process.env.JWT_SECRET || !process.env.DATABASE_URL) {
+    throw new Error("JWT_SECRET and DATABASE_URL are required.");
 }
 
-if (!process.env.DATABASE_URL) {
-    throw new Error("DATABASE_URL is missing from environment variables.");
-}
-
-
-// SECURITY HEADERS
-app.use(helmet());
-
-
-// CORS CONFIGURATION
 const allowedOrigins = (process.env.FRONTEND_URL || "")
     .split(",")
     .map(origin => origin.trim())
     .filter(Boolean);
 
+app.use(helmet());
+
 app.use(cors({
-    origin: (origin, callback) => {
+    origin: function (origin, callback) {
         if (!origin || allowedOrigins.includes(origin)) {
             return callback(null, true);
         }
 
-        return callback(new Error("Origin not allowed by CORS"));
-    },
-    credentials: true
+        return callback(new Error("Origin not allowed by CORS."));
+    }
 }));
 
-
-// RATE LIMITING
-app.use(rateLimit({
+const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 100,
-    standardHeaders: "draft-8",
+    standardHeaders: "draft-7",
     legacyHeaders: false
-}));
+});
 
+app.use(limiter);
 
-// HEALTH CHECK
+// Stripe webhook must receive raw body before JSON parsing.
+app.use(
+    "/api/webhooks/stripe",
+    require("./routes/stripe-webhook")
+);
+
+// Normal API requests use JSON.
+app.use(express.json({ limit: "1mb" }));
+
 app.get("/health", (req, res) => {
     res.json({
         success: true,
-        service: "TruckGo API",
-        status: "running"
+        message: "TruckGo Backend is running."
     });
 });
-
-
-// API INFORMATION
-app.get("/api", (req, res) => {
-    res.json({
-        name: "TruckGo",
-        version: "1.0.0",
-        message: "Global Trucking Marketplace API"
-    });
-});
-
-
-// ROUTES
-app.use(express.json({ limit: "1mb" }));
 
 app.use("/api/auth", require("./routes/auth"));
 app.use("/api/loads", require("./routes/loads"));
 app.use("/api/payments", require("./routes/payments"));
 app.use("/api/earnings", require("./routes/earnings"));
 
-
-// 404 HANDLER
 app.use((req, res) => {
     res.status(404).json({
         success: false,
-        message: "API endpoint not found."
+        message: "API route not found."
     });
 });
 
-
-// ERROR HANDLER
 app.use((error, req, res, next) => {
-    console.error("TruckGo API Error:", error.message);
+    console.error(error);
 
-    res.status(error.status || 500).json({
+    res.status(500).json({
         success: false,
-        message: error.status ? error.message : "Internal server error."
+        message: "Internal server error."
     });
 });
 
-
-// START SERVER
-let server;
+const PORT = process.env.PORT || 5000;
 
 async function startServer() {
-    try {
-        await connectDatabase();
+    await connectDatabase();
 
-        server = app.listen(PORT, () => {
-            console.log(`TruckGo server running on port ${PORT}`);
-        });
-
-    } catch (error) {
-        console.error("Database connection failed:", error.message);
-        process.exit(1);
-    }
+    app.listen(PORT, () => {
+        console.log(`TruckGo server running on port ${PORT}`);
+    });
 }
 
-
-// GRACEFUL SHUTDOWN
-async function shutdown() {
-    console.log("Shutting down TruckGo...");
-
-    if (server) {
-        server.close();
-    }
-
+startServer().catch(async error => {
+    console.error("Server startup failed:", error);
     await disconnectDatabase();
+    process.exit(1);
+});
 
+process.on("SIGTERM", async () => {
+    await disconnectDatabase();
     process.exit(0);
-}
-
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
-
-
-startServer();
-
-module.exports = app;
+});
