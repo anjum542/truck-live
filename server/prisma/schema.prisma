@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  DRIVER
+  CARRIER
+  SHIPPER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum LoadStatus {
+  AVAILABLE
+  ACCEPTED
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+model User {
+  id                    String     @id @default(cuid())
+  name                  String
+  email                 String     @unique
+  password              String
+  role                  UserRole   @default(DRIVER)
+  status                UserStatus @default(ACTIVE)
+
+  stripeCustomerId      String?    @unique
+  defaultPaymentMethodId String?
+
+  postedLoads           Load[]     @relation("ShipperLoads")
+  acceptedLoads         Load[]     @relation("DriverLoads")
+
+  commissions           Commission[]
+
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+}
+
+model Load {
+  id          String     @id @default(cuid())
+
+  pickup      String
+  delivery    String
+  cargo       String
+  weight      Float
+  message     String?
+
+  status      LoadStatus @default(AVAILABLE)
+
+  shipperId   String
+  driverId    String?
+
+  shipper     User       @relation("ShipperLoads", fields: [shipperId], references: [id])
+  driver      User?      @relation("DriverLoads", fields: [driverId], references: [id])
+
+  commission  Commission?
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Commission {
+  id                String        @id @default(cuid())
+
+  loadId            String        @unique
+  userId            String
+
+  amountMinor       Int
+  currency          String        @default("EUR")
+
+  stripePaymentId   String?       @unique
+  status            PaymentStatus @default(PENDING)
+
+  load              Load          @relation(fields: [loadId], references: [id])
+  user              User          @relation(fields: [userId], references: [id])
+
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
