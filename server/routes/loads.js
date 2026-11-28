@@ -28,7 +28,7 @@ router.post(
             if (!validation.success) {
                 return res.status(400).json({
                     success: false,
-                    message: "Please enter valid load details."
+                    message: "Invalid load details."
                 });
             }
 
@@ -42,12 +42,11 @@ router.post(
                     cargo,
                     weight,
                     message: message || null,
-                    shipperId: req.user.id,
-                    status: "AVAILABLE"
+                    shipperId: req.user.id
                 }
             });
 
-            return res.status(201).json({
+            res.status(201).json({
                 success: true,
                 message: "Load posted successfully.",
                 load
@@ -69,20 +68,10 @@ router.get("/", async (req, res, next) => {
             orderBy: {
                 createdAt: "desc"
             },
-            take: 100,
-            select: {
-                id: true,
-                pickup: true,
-                delivery: true,
-                cargo: true,
-                weight: true,
-                message: true,
-                status: true,
-                createdAt: true
-            }
+            take: 100
         });
 
-        return res.json({
+        res.json({
             success: true,
             loads
         });
@@ -99,11 +88,9 @@ router.post(
     authorize("DRIVER"),
     async (req, res, next) => {
         try {
-            const loadId = req.params.id;
-
             const result = await prisma.load.updateMany({
                 where: {
-                    id: loadId,
+                    id: req.params.id,
                     status: "AVAILABLE"
                 },
                 data: {
@@ -115,18 +102,88 @@ router.post(
             if (result.count === 0) {
                 return res.status(409).json({
                     success: false,
-                    message: "This load is no longer available."
+                    message: "Load is no longer available."
                 });
             }
 
             const load = await prisma.load.findUnique({
-                where: { id: loadId }
+                where: { id: req.params.id }
             });
 
-            return res.json({
+            res.json({
                 success: true,
                 message: "Load accepted successfully.",
                 load
+            });
+
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+// DRIVER UPDATES DELIVERY STATUS
+router.patch(
+    "/:id/status",
+    authenticate,
+    authorize("DRIVER"),
+    async (req, res, next) => {
+        try {
+            const validation = z.object({
+                status: z.enum([
+                    "PICKED_UP",
+                    "IN_TRANSIT",
+                    "DELIVERED"
+                ])
+            }).safeParse(req.body);
+
+            if (!validation.success) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid delivery status."
+                });
+            }
+
+            const load = await prisma.load.findFirst({
+                where: {
+                    id: req.params.id,
+                    driverId: req.user.id
+                }
+            });
+
+            if (!load) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Load not found for this driver."
+                });
+            }
+
+            const allowedTransitions = {
+                ACCEPTED: ["PICKED_UP"],
+                PICKED_UP: ["IN_TRANSIT"],
+                IN_TRANSIT: ["DELIVERED"]
+            };
+
+            const nextStatus = validation.data.status;
+
+            if (!allowedTransitions[load.status]?.includes(nextStatus)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "This status change is not allowed."
+                });
+            }
+
+            const updatedLoad = await prisma.load.update({
+                where: { id: load.id },
+                data: {
+                    status: nextStatus
+                }
+            });
+
+            res.json({
+                success: true,
+                message: "Delivery status updated.",
+                load: updatedLoad
             });
 
         } catch (error) {
