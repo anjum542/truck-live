@@ -76,7 +76,7 @@ ON "User"("email");
 CREATE UNIQUE INDEX "User_stripeCustomerId_key"
 ON "User"("stripeCustomerId");
 
-CREATE UNIQUE INDEX "Load_driverId_key"
+CREATE INDEX "Load_driverId_idx"
 ON "Load"("driverId");
 
 CREATE UNIQUE INDEX "Commission_loadId_key"
