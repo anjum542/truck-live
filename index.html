@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>TruckGo - Global Trucking Marketplace</title>
+
+    <meta name="description"
+        content="TruckGo connects shippers, truck drivers and transport companies worldwide.">
+
+    <meta name="theme-color" content="#101820">
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <!-- HEADER -->
+    <header class="header">
+
+        <div class="container header-content">
+
+            <a href="index.html" class="logo">
+                <span class="logo-icon">TG</span>
+                <span>TruckGo</span>
+            </a>
+
+            <nav class="navigation">
+                <a href="#home">Home</a>
+                <a href="#loads">Find Loads</a>
+                <a href="#services">Services</a>
+                <a href="#company">Companies</a>
+            </nav>
+
+            <div class="header-buttons">
+                <button id="login-open" class="btn btn-outline">
+                    Login
+                </button>
+
+                <button id="register-open" class="btn btn-primary">
+                    Join TruckGo
+                </button>
+            </div>
+
+        </div>
+
+    </header>
+
+
+    <!-- HERO SECTION -->
+    <main>
+
+        <section id="home" class="hero">
+
+            <div class="container hero-content">
+
+                <div class="hero-text">
+
+                    <span class="badge">
+                        GLOBAL TRUCKING MARKETPLACE
+                    </span>
+
+                    <h1>
+                        Move Loads.<br>
+                        Find Trucks.<br>
+                        <span>Go Global.</span>
+                    </h1>
+
+                    <p>
+                        Connect with verified shippers, truck drivers
+                        and transport companies around the world.
+                    </p>
+
+                    <div class="hero-buttons">
+
+                        <a href="#loads" class="btn btn-primary">
+                            Find Loads
+                        </a>
+
+                        <a href="#post-load" class="btn btn-outline">
+                            Post a Load
+                        </a>
+
+                    </div>
+
+                </div>
+
+                <div class="hero-card">
+
+                    <h3>TruckGo Marketplace</h3>
+
+                    <div class="stat">
+                        <span>Global Network</span>
+                        <strong>Worldwide</strong>
+                    </div>
+
+                    <div class="stat">
+                        <span>Load Matching</span>
+                        <strong>Smart Matching</strong>
+                    </div>
+
+                    <div class="stat">
+                        <span>Empty Truck Finder</span>
+                        <strong>Return Loads</strong>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- SERVICES -->
+        <section id="services" class="section">
+
+            <div class="container">
+
+                <h2>TruckGo Services</h2>
+
+                <p class="section-description">
+                    One platform for the global transportation industry.
+                </p>
+
+                <div class="service-grid">
+
+                    <article class="service-card">
+                        <h3>Find Loads</h3>
+                        <p>
+                            Drivers can find available loads
+                            according to their truck and route.
+                        </p>
+                    </article>
+
+                    <article class="service-card">
+                        <h3>Post a Load</h3>
+                        <p>
+                            Shippers can publish transportation
+                            requirements on the marketplace.
+                        </p>
+                    </article>
+
+                    <article class="service-card">
+                        <h3>Smart Matching</h3>
+                        <p>
+                            Match suitable loads with eligible
+                            drivers and trucks.
+                        </p>
+                    </article>
+
+                    <article class="service-card">
+                        <h3>Return Loads</h3>
+                        <p>
+                            Help drivers find loads near their
+                            destination and return route.
+                        </p>
+                    </article>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- LOADS -->
+        <section id="loads" class="section section-light">
+
+            <div class="container">
+
+                <h2>Find Available Loads</h2>
+
+                <p class="section-description">
+                    Search for transportation opportunities.
+                </p>
+
+                <div id="loads-list">
+
+                    <p class="loading-message">
+                        Available loads will appear here.
+                    </p>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- POST LOAD -->
+        <section id="post-load" class="section">
+
+            <div class="container">
+
+                <h2>Post Your Load</h2>
+
+                <p class="section-description">
+                    Enter your shipment details.
+                </p>
+
+                <form id="load-form" class="main-form">
+
+                    <label for="pickup">
+                        Pickup Location
+                    </label>
+
+                    <input
+                        type="text"
+                        id="pickup"
+                        name="pickup"
+                        placeholder="Enter pickup city or address"
+                        required
+                    >
+
+                    <label for="delivery">
+                        Delivery Location
+                    </label>
+
+                    <input
+                        type="text"
+                        id="delivery"
+                        name="delivery"
+                        placeholder="Enter delivery city or address"
+                        required
+                    >
+
+                    <label for="cargo">
+                        Cargo Type
+                    </label>
+
+                    <input
+                        type="text"
+                        id="cargo"
+                        name="cargo"
+                        placeholder="Enter cargo type"
+                        required
+                    >
+
+                    <label for="weight">
+                        Cargo Weight (kg)
+                    </label>
+
+                    <input
+                        type="number"
+                        id="weight"
+                        name="weight"
+                        min="1"
+                        placeholder="Enter weight"
+                        required
+                    >
+
+                    <button type="submit" class="btn btn-primary">
+                        Submit Load
+                    </button>
+
+                    <p id="load-message" class="form-message"></p>
+
+                </form>
+
+            </div>
+
+        </section>
+
+
+        <!-- COMPANY -->
+        <section id="company" class="section section-light">
+
+            <div class="container">
+
+                <h2>Your Company</h2>
+
+                <p class="section-description">
+                    Manage your trucks, drivers, employees and
+                    transportation operations in one place.
+                </p>
+
+                <div class="company-features">
+
+                    <div>Fleet Management</div>
+                    <div>Driver Management</div>
+                    <div>Employee Permissions</div>
+                    <div>Company Operations</div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+
+    <!-- LOGIN MODAL -->
+    <div id="login-modal" class="modal">
+
+        <div class="modal-content">
+
+            <button class="modal-close" data-close="login-modal">
+                &times;
+            </button>
+
+            <h2>Login to TruckGo</h2>
+
+            <form id="login-form">
+
+                <label for="login-email">
+                    Email
+                </label>
+
+                <input
+                    type="email"
+                    id="login-email"
+                    required
+                    placeholder="Your email"
+                >
+
+                <label for="login-password">
+                    Password
+                </label>
+
+                <input
+                    type="password"
+                    id="login-password"
+                    required
+                    placeholder="Your password"
+                >
+
+                <button type="submit" class="btn btn-primary">
+                    Login
+                </button>
+
+                <p id="login-message"></p>
+
+            </form>
+
+        </div>
+
+    </div>
+
+
+    <!-- REGISTER MODAL -->
+    <div id="register-modal" class="modal">
+
+        <div class="modal-content">
+
+            <button class="modal-close" data-close="register-modal">
+                &times;
+            </button>
+
+            <h2>Create TruckGo Account</h2>
+
+            <form id="register-form">
+
+                <label for="register-name">
+                    Full Name
+                </label>
+
+                <input
+                    type="text"
+                    id="register-name"
+                    required
+                    placeholder="Your full name"
+                >
+
+                <label for="register-email">
+                    Email
+                </label>
+
+                <input
+                    type="email"
+                    id="register-email"
+                    required
+                    placeholder="Your email"
+                >
+
+                <label for="register-password">
+                    Password
+                </label>
+
+                <input
+                    type="password"
+                    id="register-password"
+                    minlength="8"
+                    required
+                    placeholder="Minimum 8 characters"
+                >
+
+                <label for="register-role">
+                    Account Type
+                </label>
+
+                <select id="register-role" required>
+
+                    <option value="">Select account type</option>
+                    <option value="DRIVER">Driver</option>
+                    <option value="CARRIER">Truck Owner / Carrier</option>
+                    <option value="SHIPPER">Shipper</option>
+
+                </select>
+
+                <button type="submit" class="btn btn-primary">
+                    Create Account
+                </button>
+
+                <p id="register-message"></p>
+
+            </form>
+
+        </div>
+
+    </div>
+
+
+    <!-- FOOTER -->
+    <footer class="footer">
+
+        <div class="container">
+
+            <h3>TruckGo</h3>
+
+            <p>
+                Connecting the world through transportation.
+            </p>
+
+            <p>
+                &copy; <span id="current-year"></span> TruckGo.
+                All rights reserved.
+            </p>
+
+        </div>
+
+    </footer>
+
+
+    <script src="app.js"></script>
+
+</body>
+</html>
