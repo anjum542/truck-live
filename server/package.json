@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "start": "node server.js",
+    "start": "npx prisma generate && npx prisma migrate deploy && node server.js",
     "dev": "node --watch server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
