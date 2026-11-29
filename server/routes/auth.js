@@ -8,7 +8,7 @@ const rateLimit = require("express-rate-limit");
 const {
     connectDatabase,
     disconnectDatabase
-} = require("./config/database");
+} = require("../config/database");
 
 const app = express();
 
