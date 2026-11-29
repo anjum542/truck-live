@@ -1,152 +1,101 @@
+require("dotenv").config();
+
 const express = require("express");
-const bcrypt = require("bcryptjs");
-const jwt = require("jsonwebtoken");
-const { z } = require("zod");
-const { prisma } = require("../config/database");
+const helmet = require("helmet");
+const cors = require("cors");
+const rateLimit = require("express-rate-limit");
 
-const router = express.Router();
+const {
+    connectDatabase,
+    disconnectDatabase
+} = require("./config/database");
 
-const registerSchema = z.object({
-    name: z.string().trim().min(2).max(100),
-    email: z.string().trim().email().max(254),
-    password: z.string().min(8).max(100),
-    role: z.enum(["DRIVER", "CARRIER", "SHIPPER"])
-});
+const app = express();
 
-const loginSchema = z.object({
-    email: z.string().trim().email(),
-    password: z.string().min(1)
-});
-
-function createToken(user) {
-    return jwt.sign(
-        {
-            userId: user.id,
-            role: user.role
-        },
-        process.env.JWT_SECRET,
-        { expiresIn: "7d" }
-    );
+if (!process.env.JWT_SECRET || !process.env.DATABASE_URL) {
+    throw new Error("JWT_SECRET and DATABASE_URL are required.");
 }
 
-// REGISTER
-router.post("/register", async (req, res, next) => {
-    try {
-        const validation = registerSchema.safeParse(req.body);
+const allowedOrigins = (process.env.FRONTEND_URL || "")
+    .split(",")
+    .map(origin => origin.trim())
+    .filter(Boolean);
 
-        if (!validation.success) {
-            return res.status(400).json({
-                success: false,
-                message: "Please enter valid registration details."
-            });
+app.use(helmet());
+
+app.use(cors({
+    origin: function (origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
         }
 
-        const { name, email, password, role } = validation.data;
-        const normalizedEmail = email.toLowerCase();
-
-        const existingUser = await prisma.user.findUnique({
-            where: { email: normalizedEmail }
-        });
-
-        if (existingUser) {
-            return res.status(409).json({
-                success: false,
-                message: "This email is already registered."
-            });
-        }
-
-        const hashedPassword = await bcrypt.hash(password, 12);
-
-        const user = await prisma.user.create({
-            data: {
-                name,
-                email: normalizedEmail,
-                password: hashedPassword,
-                role,
-                status: "ACTIVE"
-            },
-            select: {
-                id: true,
-                name: true,
-                email: true,
-                role: true,
-                status: true
-            }
-        });
-
-        const token = createToken(user);
-
-        return res.status(201).json({
-            success: true,
-            message: "Account created successfully.",
-            token,
-            user
-        });
-
-    } catch (error) {
-        next(error);
+        return callback(new Error("Origin not allowed by CORS."));
     }
+}));
+
+const limiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 100,
+    standardHeaders: "draft-7",
+    legacyHeaders: false
 });
 
-// LOGIN
-router.post("/login", async (req, res, next) => {
-    try {
-        const validation = loginSchema.safeParse(req.body);
+app.use(limiter);
 
-        if (!validation.success) {
-            return res.status(400).json({
-                success: false,
-                message: "Please enter a valid email and password."
-            });
-        }
+// Stripe webhook must receive raw body before JSON parsing.
+app.use(
+    "/api/webhooks/stripe",
+    require("./routes/stripe-webhook")
+);
 
-        const { email, password } = validation.data;
+// Normal API requests use JSON.
+app.use(express.json({ limit: "1mb" }));
 
-        const user = await prisma.user.findUnique({
-            where: {
-                email: email.toLowerCase()
-            }
-        });
-
-        if (!user) {
-            return res.status(401).json({
-                success: false,
-                message: "Incorrect email or password."
-            });
-        }
-
-        const passwordMatches = await bcrypt.compare(
-            password,
-            user.password
-        );
-
-        if (!passwordMatches || user.status !== "ACTIVE") {
-            return res.status(401).json({
-                success: false,
-                message: "Incorrect login details or inactive account."
-            });
-        }
-
-        const safeUser = {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            status: user.status
-        };
-
-        const token = createToken(safeUser);
-
-        return res.json({
-            success: true,
-            message: "Login successful.",
-            token,
-            user: safeUser
-        });
-
-    } catch (error) {
-        next(error);
-    }
+app.get("/health", (req, res) => {
+    res.json({
+        success: true,
+        message: "TruckGo Backend is running."
+    });
 });
 
-module.exports = router;
+app.use("/api/auth", require("./routes/auth"));
+app.use("/api/loads", require("./routes/loads"));
+app.use("/api/payments", require("./routes/payments"));
+app.use("/api/earnings", require("./routes/earnings"));
+
+app.use((req, res) => {
+    res.status(404).json({
+        success: false,
+        message: "API route not found."
+    });
+});
+
+app.use((error, req, res, next) => {
+    console.error(error);
+
+    res.status(500).json({
+        success: false,
+        message: "Internal server error."
+    });
+});
+
+const PORT = process.env.PORT || 5000;
+
+async function startServer() {
+    await connectDatabase();
+
+    app.listen(PORT, () => {
+        console.log(`TruckGo server running on port ${PORT}`);
+    });
+}
+
+startServer().catch(async error => {
+    console.error("Server startup failed:", error);
+    await disconnectDatabase();
+    process.exit(1);
+});
+
+process.on("SIGTERM", async () => {
+    await disconnectDatabase();
+    process.exit(0);
+});
