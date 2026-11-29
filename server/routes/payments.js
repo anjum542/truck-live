@@ -47,13 +47,6 @@ router.post(
                 });
 
                 customerId = customer.id;
-
-                await prisma.user.update({
-                    where: { id: user.id },
-                    data: {
-                        stripeCustomerId: customerId
-                    }
-                });
             }
 
             const paymentMethod =
@@ -69,6 +62,14 @@ router.post(
             await stripe.customers.update(customerId, {
                 invoice_settings: {
                     default_payment_method: paymentMethod.id
+                }
+            });
+
+            await prisma.user.update({
+                where: { id: user.id },
+                data: {
+                    stripeCustomerId: customerId,
+                    defaultPaymentMethodId: paymentMethod.id
                 }
             });
 
