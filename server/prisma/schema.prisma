@@ -38,23 +38,23 @@ enum PaymentStatus {
 }
 
 model User {
-  id                    String     @id @default(cuid())
-  name                  String
-  email                 String     @unique
-  password              String
-  role                  UserRole   @default(DRIVER)
-  status                UserStatus @default(ACTIVE)
+  id                     String     @id @default(cuid())
+  name                   String
+  email                  String     @unique
+  password               String
+  role                   UserRole   @default(DRIVER)
+  status                 UserStatus @default(ACTIVE)
 
-  stripeCustomerId      String?    @unique
+  stripeCustomerId       String?    @unique
   defaultPaymentMethodId String?
 
-  postedLoads           Load[]     @relation("ShipperLoads")
-  acceptedLoads         Load[]     @relation("DriverLoads")
+  postedLoads            Load[]     @relation("ShipperLoads")
+  acceptedLoads          Load[]     @relation("DriverLoads")
 
-  commissions           Commission[]
+  commissions            Commission[]
 
-  createdAt             DateTime   @default(now())
-  updatedAt             DateTime   @updatedAt
+  createdAt              DateTime   @default(now())
+  updatedAt              DateTime   @updatedAt
 }
 
 model Load {
@@ -78,23 +78,25 @@ model Load {
 
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
+
+  @@index([driverId])
 }
 
 model Commission {
-  id                String        @id @default(cuid())
+  id              String        @id @default(cuid())
 
-  loadId            String        @unique
-  userId            String
+  loadId          String        @unique
+  userId          String
 
-  amountMinor       Int
-  currency          String        @default("EUR")
+  amountMinor     Int
+  currency        String        @default("EUR")
 
-  stripePaymentId   String?       @unique
-  status            PaymentStatus @default(PENDING)
+  stripePaymentId String?       @unique
+  status          PaymentStatus @default(PENDING)
 
-  load              Load          @relation(fields: [loadId], references: [id])
-  user              User          @relation(fields: [userId], references: [id])
+  load            Load          @relation(fields: [loadId], references: [id])
+  user            User          @relation(fields: [userId], references: [id])
 
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 }
