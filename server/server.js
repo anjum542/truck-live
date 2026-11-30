@@ -16,10 +16,16 @@ if (!process.env.JWT_SECRET || !process.env.DATABASE_URL) {
     throw new Error("JWT_SECRET and DATABASE_URL are required.");
 }
 
-const allowedOrigins = (process.env.FRONTEND_URL || "")
+const defaultOrigins = [
+    "https://truck-live.vercel.app"
+];
+
+const envOrigins = (process.env.FRONTEND_URL || "")
     .split(",")
     .map(origin => origin.trim())
     .filter(Boolean);
+
+const allowedOrigins = [...new Set([...defaultOrigins, ...envOrigins])];
 
 app.use(helmet());
 
@@ -30,9 +36,10 @@ app.use(cors({
         }
 
         return callback(new Error("Origin not allowed by CORS."));
-    }
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"]
 }));
-
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 100,
