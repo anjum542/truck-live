@@ -6,7 +6,8 @@ const API_URL = window.TRUCKGO_API_URL || "https://truck-live-production-e4fe624
 
 const TRUCK_LABELS = {
     SMALL: "Box Truck (16ft - 26ft)",
-    MEDIUM: "53ft Semi / Dry Van / Reefer",
+    MEDIUM: "53ft Semi / Dry Van",
+    REEFER: "Reefer / Cold Truck (Meat & Cold)",
     LARGE: "Heavy / Flatbed / Double Trailers"
 };
 
