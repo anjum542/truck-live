@@ -12,6 +12,27 @@
     <meta name="theme-color" content="#101820">
 
     <link rel="stylesheet" href="style.css">
+
+    <style>
+        #loads-list .service-card .load-actions {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-top: 12px;
+        }
+
+        #loads-list .service-card .btn-outline {
+            background-color: #ffffff;
+            color: #101820;
+            border: 1px solid #101820;
+        }
+
+        #loads-list .service-card .btn-delete {
+            background-color: #fff5f5;
+            color: #b42318;
+            border: 1px solid #b42318;
+        }
+    </style>
 </head>
 
 <body>
@@ -34,11 +55,11 @@
             </nav>
 
             <div class="header-buttons">
-                <button id="login-open" class="btn btn-outline">
+                <button type="button" id="login-open" class="btn btn-outline">
                     Login
                 </button>
 
-                <button id="register-open" class="btn btn-primary">
+                <button type="button" id="register-open" class="btn btn-primary">
                     Join TruckGo
                 </button>
             </div>
@@ -336,7 +357,7 @@
 
         <div class="modal-content">
 
-            <button class="modal-close" data-close="login-modal">
+            <button type="button" class="modal-close" data-close="login-modal">
                 &times;
             </button>
 
@@ -384,7 +405,7 @@
 
         <div class="modal-content">
 
-            <button class="modal-close" data-close="register-modal">
+            <button type="button" class="modal-close" data-close="register-modal">
                 &times;
             </button>
 
