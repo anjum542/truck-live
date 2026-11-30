@@ -13,8 +13,94 @@ const loadSchema = z.object({
     delivery: z.string().trim().min(2).max(200),
     cargo: z.string().trim().min(2).max(200),
     weight: z.coerce.number().positive().max(1000000),
+    distanceMiles: z.coerce.number().positive().max(10000).optional(),
+    miles: z.coerce.number().positive().max(10000).optional(),
     message: z.string().trim().max(2000).optional()
 });
+
+// Known city-pair distances in miles (can be expanded anytime)
+const KNOWN_DISTANCES = {
+    "florida->miami": 255,
+    "miami->florida": 255,
+    "orlando->miami": 235,
+    "miami->orlando": 235,
+    "atlanta->miami": 660,
+    "houston->dallas": 240,
+    "los angeles->phoenix": 370
+};
+
+function estimateDistanceMiles(pickup, delivery, providedDistance) {
+    if (typeof providedDistance === "number" && Number.isFinite(providedDistance) && providedDistance > 0) {
+        return Number(providedDistance.toFixed(1));
+    }
+
+    const key = `${pickup.toLowerCase()}->${delivery.toLowerCase()}`;
+    if (KNOWN_DISTANCES[key]) {
+        return KNOWN_DISTANCES[key];
+    }
+
+    // Fallback deterministic distance in miles if route is not in lookup table
+    const combined = `${pickup.toLowerCase()}|${delivery.toLowerCase()}`;
+    let hash = 0;
+    for (let i = 0; i < combined.length; i++) {
+        hash = (hash * 31 + combined.charCodeAt(i)) % 450;
+    }
+    return 120 + hash; // 120 to 569 miles
+}
+
+function getCargoMultiplier(cargo) {
+    const normalized = cargo.toLowerCase();
+    if (normalized.includes("food") || normalized.includes("perishable") || normalized.includes("cold")) {
+        return 1.15;
+    }
+    if (normalized.includes("hazmat") || normalized.includes("chemical") || normalized.includes("fragile")) {
+        return 1.25;
+    }
+    if (normalized.includes("heavy") || normalized.includes("machinery") || normalized.includes("steel")) {
+        return 1.2;
+    }
+    return 1.0;
+}
+
+function calculateAutoPricing({ pickup, delivery, cargo, weight, providedDistance }) {
+    const distanceMiles = estimateDistanceMiles(pickup, delivery, providedDistance);
+    const fuelRate = Number(process.env.FUEL_RATE_PER_GALLON) || 3.85;
+    const baseRatePerMile = Number(process.env.BASE_RATE_PER_MILE) || 2.1;
+
+    // Weight factor scales smoothly with load weight (in kg)
+    const weightFactor = 1 + Math.min(Number(weight) / 10000, 1.5) * 0.35;
+    // Fuel factor adjusts rate relative to baseline $3.50/gal
+    const fuelFactor = Math.max(0.85, fuelRate / 3.5);
+    const cargoFactor = getCargoMultiplier(cargo);
+
+    const ratePerMile = Number((baseRatePerMile * weightFactor * fuelFactor * cargoFactor).toFixed(2));
+    const autoRate = Number((distanceMiles * ratePerMile).toFixed(2));
+
+    return {
+        distanceMiles,
+        ratePerMile,
+        autoRate,
+        fuelRateUsed: fuelRate
+    };
+}
+
+function attachPricingToLoad(load) {
+    if (!load) return load;
+    const pricing = calculateAutoPricing({
+        pickup: load.pickup,
+        delivery: load.delivery,
+        cargo: load.cargo,
+        weight: load.weight
+    });
+
+    return {
+        ...load,
+        distanceMiles: pricing.distanceMiles,
+        ratePerMile: pricing.ratePerMile,
+        autoRate: pricing.autoRate,
+        rate: pricing.autoRate
+    };
+}
 
 // POST A NEW LOAD
 router.post(
@@ -32,10 +118,25 @@ router.post(
                 });
             }
 
-            const { pickup, delivery, cargo, weight, message } =
-                validation.data;
+            const {
+                pickup,
+                delivery,
+                cargo,
+                weight,
+                distanceMiles,
+                miles,
+                message
+            } = validation.data;
 
-            const load = await prisma.load.create({
+            const pricing = calculateAutoPricing({
+                pickup,
+                delivery,
+                cargo,
+                weight,
+                providedDistance: distanceMiles ?? miles
+            });
+
+            const createdLoad = await prisma.load.create({
                 data: {
                     pickup,
                     delivery,
@@ -46,9 +147,17 @@ router.post(
                 }
             });
 
+            const load = {
+                ...createdLoad,
+                distanceMiles: pricing.distanceMiles,
+                ratePerMile: pricing.ratePerMile,
+                autoRate: pricing.autoRate,
+                rate: pricing.autoRate
+            };
+
             res.status(201).json({
                 success: true,
-                message: "Load posted successfully.",
+                message: "Load posted successfully with auto rate.",
                 load
             });
 
@@ -73,7 +182,7 @@ router.get("/", async (req, res, next) => {
 
         res.json({
             success: true,
-            loads
+            loads: loads.map(attachPricingToLoad)
         });
 
     } catch (error) {
@@ -113,7 +222,7 @@ router.post(
             res.json({
                 success: true,
                 message: "Load accepted successfully.",
-                load
+                load: attachPricingToLoad(load)
             });
 
         } catch (error) {
@@ -183,7 +292,7 @@ router.patch(
             res.json({
                 success: true,
                 message: "Delivery status updated.",
-                load: updatedLoad
+                load: attachPricingToLoad(updatedLoad)
             });
 
         } catch (error) {
