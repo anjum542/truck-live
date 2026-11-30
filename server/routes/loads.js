@@ -49,13 +49,22 @@ const KNOWN_DISTANCES = {
     "new york->atlanta": 860
 };
 
-function encodeCompanyInMessage(companyName, message) {
+function encodeMetadataInMessage(companyName, truckType, message) {
     const cleanCompany = String(companyName || "").trim();
-    const cleanMessage = String(message || "").trim().replace(/\[COMPANY:[^\]]+\]/gi, "").trim();
+    const cleanTruck = ALLOWED_TRUCK_TYPES.includes(String(truckType || "").toUpperCase())
+        ? String(truckType).toUpperCase()
+        : "MEDIUM";
+    const cleanMessage = String(message || "")
+        .trim()
+        .replace(/\[COMPANY:[^\]]+\]/gi, "")
+        .replace(/\[TRUCK:[^\]]+\]/gi, "")
+        .trim();
+
     const parts = [];
     if (cleanCompany) parts.push(`[COMPANY:${cleanCompany}]`);
+    parts.push(`[TRUCK:${cleanTruck}]`);
     if (cleanMessage) parts.push(cleanMessage);
-    return parts.length > 0 ? parts.join(" ") : null;
+    return parts.join(" ");
 }
 
 function extractCompanyFromLoad(load) {
@@ -69,6 +78,18 @@ function extractCompanyFromLoad(load) {
         return match[1].trim();
     }
     return "Direct Shipper";
+}
+
+function extractTruckFromMessage(load) {
+    const msg = String(load?.message || "");
+    const match = msg.match(/\[TRUCK:([^\]]+)\]/i);
+    if (match && match[1]) {
+        const candidate = match[1].trim().toUpperCase();
+        if (ALLOWED_TRUCK_TYPES.includes(candidate)) {
+            return candidate;
+        }
+    }
+    return null;
 }
 
 function estimateDistanceMiles(pickup, delivery, providedDistance) {
@@ -138,6 +159,10 @@ function getTruckMultiplier(truckType) {
 }
 
 function inferTruckType(load) {
+    const savedTruck = extractTruckFromMessage(load);
+    if (savedTruck) {
+        return savedTruck;
+    }
     if (load.truckType && ALLOWED_TRUCK_TYPES.includes(String(load.truckType).toUpperCase())) {
         return String(load.truckType).toUpperCase();
     }
@@ -250,7 +275,7 @@ router.post(
                     delivery,
                     cargo,
                     weight,
-                    message: encodeCompanyInMessage(resolvedCompanyName, message),
+                    message: encodeMetadataInMessage(resolvedCompanyName, pricing.truckType, message),
                     shipperId: req.user.id
                 }
             });
@@ -336,7 +361,7 @@ router.patch(
                     delivery: nextDelivery,
                     cargo: nextCargo,
                     weight: nextWeight,
-                    message: encodeCompanyInMessage(nextCompanyName, validation.data.message)
+                    message: encodeMetadataInMessage(nextCompanyName, pricing.truckType, validation.data.message)
                 }
             });
 
