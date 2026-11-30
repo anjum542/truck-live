@@ -4,10 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>TruckGo - Global Trucking Marketplace</title>
+    <title>TruckGo - Direct Freight &amp; Auto-Rate Marketplace</title>
 
     <meta name="description"
-        content="TruckGo connects shippers, truck drivers and transport companies worldwide.">
+        content="TruckGo connects shippers directly with drivers and truck owners using transparent auto pricing, route miles, and USA truck/trailer matching.">
 
     <meta name="theme-color" content="#101820">
 
@@ -68,9 +68,9 @@
                     </h1>
 
                     <p>
-                        Transparent, automated pricing based on miles, cargo weight,
-                        truck size, and fuel rates—connecting shippers directly with
-                        drivers and truck owners.
+                        Instant, transparent rates calculated from route miles,
+                        cargo weight, truck/trailer size, and fuel rates—connecting
+                        shippers and companies directly with drivers.
                     </p>
 
                     <div class="hero-buttons">
@@ -97,8 +97,8 @@
                     </div>
 
                     <div class="stat">
-                        <span>Truck Matching</span>
-                        <strong>Small &amp; Large</strong>
+                        <span>Equipment</span>
+                        <strong>Box, 53ft &amp; Doubles</strong>
                     </div>
 
                     <div class="stat">
@@ -121,7 +121,7 @@
                 <h2>TruckGo Services</h2>
 
                 <p class="section-description">
-                    One platform for direct, transparent transportation.
+                    One direct, transparent platform for shippers, drivers, and fleet owners.
                 </p>
 
                 <div class="service-grid">
@@ -129,32 +129,32 @@
                     <article class="service-card">
                         <h3>Find Loads</h3>
                         <p>
-                            Drivers can filter loads by small or large truck and see
-                            exact miles, weight, and auto rate upfront.
+                            Drivers filter loads by truck or trailer size and see
+                            company order details, route miles, weight, and auto rate upfront.
                         </p>
                     </article>
 
                     <article class="service-card">
                         <h3>Post a Load</h3>
                         <p>
-                            Shippers publish loads with automatic rate calculation
-                            and no dispatcher delays.
+                            Shippers and companies publish shipments with automatic
+                            rate calculation and zero dispatcher delays.
                         </p>
                     </article>
 
                     <article class="service-card">
-                        <h3>Smart Matching</h3>
+                        <h3>USA Equipment Matching</h3>
                         <p>
-                            Match loads with the right truck size—small trucks for
-                            light/city loads and large trucks for heavy hauls.
+                            Match loads with Box Trucks, 53ft Semi / Dry Van / Reefer,
+                            or Heavy / Flatbed / Double Trailers.
                         </p>
                     </article>
 
                     <article class="service-card">
                         <h3>Direct Booking</h3>
                         <p>
-                            Drivers accept loads directly with clear rate visibility
-                            from pickup to delivery.
+                            Drivers accept loads directly with clear pickup-to-delivery
+                            miles and transparent pay.
                         </p>
                     </article>
 
@@ -173,16 +173,16 @@
                 <h2>Find Available Loads</h2>
 
                 <p class="section-description">
-                    Filter by your truck size and view route miles, weight, and auto rate.
+                    Select your truck or trailer type to view route miles, weight, company order, and auto rate.
                 </p>
 
                 <div class="load-filter-bar" style="margin-bottom: 18px;">
-                    <label for="truck-filter"><strong>Select Your Truck Size:</strong></label>
+                    <label for="truck-filter"><strong>Filter by Truck / Trailer:</strong></label>
                     <select id="truck-filter" name="truck-filter">
-                        <option value="ALL">All Trucks (Small &amp; Large)</option>
-                        <option value="SMALL">Small Truck Only</option>
-                        <option value="MEDIUM">Medium Truck Only</option>
-                        <option value="LARGE">Large Truck Only</option>
+                        <option value="ALL">All Trucks &amp; Trailers</option>
+                        <option value="SMALL">Box Truck (16ft - 26ft)</option>
+                        <option value="MEDIUM">53ft Semi / Dry Van / Reefer</option>
+                        <option value="LARGE">Heavy / Flatbed / Double Trailers</option>
                     </select>
                 </div>
 
@@ -211,6 +211,17 @@
                 </p>
 
                 <form id="load-form" class="main-form">
+
+                    <label for="companyName">
+                        Company / Shipper Name (e.g., DHL, UPS)
+                    </label>
+
+                    <input
+                        type="text"
+                        id="companyName"
+                        name="companyName"
+                        placeholder="Enter company or shipper name (optional)"
+                    >
 
                     <label for="pickup">
                         Pickup Location
@@ -244,7 +255,7 @@
                         type="text"
                         id="cargo"
                         name="cargo"
-                        placeholder="Enter cargo type (e.g., Food, Electronics)"
+                        placeholder="Enter cargo type (e.g., Food, Electronics, Parcels)"
                         required
                     >
 
@@ -262,13 +273,13 @@
                     >
 
                     <label for="truckType">
-                        Truck Size Needed
+                        Truck / Trailer Type Needed
                     </label>
 
                     <select id="truckType" name="truckType" required>
-                        <option value="SMALL">Small Truck (Light / City Loads)</option>
-                        <option value="MEDIUM" selected>Medium Truck (Standard Loads)</option>
-                        <option value="LARGE">Large Truck / Semi (Heavy / Long Haul)</option>
+                        <option value="SMALL">Box Truck (16ft - 26ft / City &amp; Light)</option>
+                        <option value="MEDIUM" selected>53ft Semi / Dry Van / Reefer (Standard Highway)</option>
+                        <option value="LARGE">Heavy / Flatbed / Double Trailers (53ft+ / Doubles)</option>
                     </select>
 
                     <button type="submit" class="btn btn-primary">
@@ -292,8 +303,7 @@
                 <h2>Your Company</h2>
 
                 <p class="section-description">
-                    Manage your trucks, drivers, employees and
-                    transportation operations in one place.
+                    Manage your trucks, trailers, drivers, and direct freight operations in one place.
                 </p>
 
                 <div class="company-features">
@@ -416,7 +426,7 @@
                     <option value="">Select account type</option>
                     <option value="DRIVER">Driver</option>
                     <option value="CARRIER">Truck Owner / Carrier</option>
-                    <option value="SHIPPER">Shipper</option>
+                    <option value="SHIPPER">Shipper / Company</option>
 
                 </select>
 
@@ -441,7 +451,7 @@
             <h3>TruckGo</h3>
 
             <p>
-                Connecting the world through transportation.
+                Direct, transparent freight—connecting shippers and drivers without dispatchers.
             </p>
 
             <p>
