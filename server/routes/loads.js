@@ -335,6 +335,13 @@ router.patch(
                 });
             }
 
+            if (existingLoad.status !== "AVAILABLE") {
+                return res.status(409).json({
+                    success: false,
+                    message: "Cannot edit a load after a driver has accepted it."
+                });
+            }
+
             const nextPickup = validation.data.pickup ?? existingLoad.pickup;
             const nextDelivery = validation.data.delivery ?? existingLoad.delivery;
             const nextCargo = validation.data.cargo ?? existingLoad.cargo;
@@ -406,6 +413,13 @@ router.delete(
                 return res.status(403).json({
                     success: false,
                     message: "You can only delete your own posted loads."
+                });
+            }
+
+            if (existingLoad.status !== "AVAILABLE") {
+                return res.status(409).json({
+                    success: false,
+                    message: "Cannot delete a load after a driver has accepted it."
                 });
             }
 
