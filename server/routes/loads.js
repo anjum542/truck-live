@@ -22,7 +22,6 @@ const loadSchema = z.object({
     message: z.string().trim().max(2000).optional()
 });
 
-// Known city-pair distances in miles (can be expanded anytime)
 const KNOWN_DISTANCES = {
     "florida->miami": 255,
     "miami->florida": 255,
@@ -34,6 +33,28 @@ const KNOWN_DISTANCES = {
     "chicago->dallas": 925,
     "new york->atlanta": 860
 };
+
+function encodeCompanyInMessage(companyName, message) {
+    const cleanCompany = String(companyName || "").trim();
+    const cleanMessage = String(message || "").trim();
+    const parts = [];
+    if (cleanCompany) parts.push(`[COMPANY:${cleanCompany}]`);
+    if (cleanMessage) parts.push(cleanMessage);
+    return parts.length > 0 ? parts.join(" ") : null;
+}
+
+function extractCompanyFromLoad(load) {
+    if (!load) return "Direct Shipper";
+    if (load.companyName && String(load.companyName).trim()) {
+        return String(load.companyName).trim();
+    }
+    const msg = String(load.message || "");
+    const match = msg.match(/\[COMPANY:([^\]]+)\]/i);
+    if (match && match[1] && match[1].trim()) {
+        return match[1].trim();
+    }
+    return "Direct Shipper";
+}
 
 function estimateDistanceMiles(pickup, delivery, providedDistance) {
     if (typeof providedDistance === "number" && Number.isFinite(providedDistance) && providedDistance > 0) {
@@ -140,7 +161,7 @@ function calculateAutoPricing({ pickup, delivery, cargo, weight, truckType = "ME
     };
 }
 
-function attachPricingToLoad(load) {
+function attachPricingToLoad(load, fallbackCompany) {
     if (!load) return load;
     const truckType = inferTruckType(load);
     const pricing = calculateAutoPricing({
@@ -151,9 +172,13 @@ function attachPricingToLoad(load) {
         truckType
     });
 
+    const companyName = extractCompanyFromLoad(load) !== "Direct Shipper"
+        ? extractCompanyFromLoad(load)
+        : (fallbackCompany || "Direct Shipper");
+
     return {
         ...load,
-        companyName: load.companyName || "Direct Shipper",
+        companyName,
         truckType,
         distanceMiles: pricing.distanceMiles,
         ratePerMile: pricing.ratePerMile,
@@ -190,6 +215,11 @@ router.post(
                 message
             } = validation.data;
 
+            const resolvedCompanyName =
+                companyName && companyName.length > 0
+                    ? companyName
+                    : (req.user?.name || "Direct Shipper");
+
             const pricing = calculateAutoPricing({
                 pickup,
                 delivery,
@@ -205,15 +235,10 @@ router.post(
                     delivery,
                     cargo,
                     weight,
-                    message: message || null,
+                    message: encodeCompanyInMessage(resolvedCompanyName, message),
                     shipperId: req.user.id
                 }
             });
-
-            const resolvedCompanyName =
-                companyName && companyName.length > 0
-                    ? companyName
-                    : (req.user?.name || "Direct Shipper");
 
             const load = {
                 ...createdLoad,
@@ -250,7 +275,7 @@ router.get("/", async (req, res, next) => {
             take: 100
         });
 
-        const enrichedLoads = loads.map(attachPricingToLoad);
+        const enrichedLoads = loads.map(item => attachPricingToLoad(item));
         const requestedTruckType = String(req.query.truckType || "ALL").toUpperCase();
 
         const filteredLoads = ALLOWED_TRUCK_TYPES.includes(requestedTruckType)
