@@ -116,7 +116,7 @@ document.addEventListener("keydown", event => {
 
 
 /* =====================================
-   LIVE RATE PREVIEW CALCULATOR
+   SHARED PRICING & RATE CALCULATOR
 ===================================== */
 
 function isColdOrMeatCargo(cargo) {
@@ -136,7 +136,7 @@ function isColdOrMeatCargo(cargo) {
     );
 }
 
-function estimatePreviewDistance(pickup, delivery) {
+function estimateDistance(pickup, delivery) {
     const p = String(pickup || "").trim().toLowerCase();
     const d = String(delivery || "").trim().toLowerCase();
     if (!p || !d) return null;
@@ -154,7 +154,7 @@ function estimatePreviewDistance(pickup, delivery) {
     return 120 + hash;
 }
 
-function getPreviewTruckMultiplier(truckType) {
+function getTruckMultiplier(truckType) {
     switch (truckType) {
         case "SMALL":
             return 0.95;
@@ -168,7 +168,7 @@ function getPreviewTruckMultiplier(truckType) {
     }
 }
 
-function getPreviewCargoMultiplier(cargo, truckType) {
+function getCargoMultiplier(cargo, truckType) {
     const normalized = String(cargo || "").toLowerCase();
     if (truckType === "REEFER" || isColdOrMeatCargo(normalized)) {
         return 1.2;
@@ -185,6 +185,36 @@ function getPreviewCargoMultiplier(cargo, truckType) {
     return 1.0;
 }
 
+function calculateConsistentRate({ pickup, delivery, cargo, weight, truckType = "MEDIUM" }) {
+    const distanceMiles = estimateDistance(pickup, delivery);
+    const numericWeight = Number(weight || 0);
+
+    if (!distanceMiles || numericWeight <= 0) {
+        return {
+            distanceMiles,
+            ratePerMile: null,
+            autoRate: null
+        };
+    }
+
+    const fuelRate = 3.85;
+    const baseRatePerMile = 2.1;
+
+    const weightFactor = 1 + Math.min(numericWeight / 10000, 1.5) * 0.35;
+    const fuelFactor = Math.max(0.85, fuelRate / 3.5);
+    const cargoFactor = getCargoMultiplier(cargo, truckType);
+    const truckFactor = getTruckMultiplier(truckType);
+
+    const ratePerMile = Number((baseRatePerMile * weightFactor * fuelFactor * cargoFactor * truckFactor).toFixed(2));
+    const autoRate = Number((distanceMiles * ratePerMile).toFixed(2));
+
+    return {
+        distanceMiles,
+        ratePerMile,
+        autoRate
+    };
+}
+
 function updateLiveRatePreview() {
     const distEl = document.getElementById("preview-distance");
     const rpmEl = document.getElementById("preview-rpm");
@@ -198,29 +228,11 @@ function updateLiveRatePreview() {
     const weight = Number(document.getElementById("weight")?.value || 0);
     const truckType = document.getElementById("truckType")?.value || "MEDIUM";
 
-    const distanceMiles = estimatePreviewDistance(pickup, delivery);
+    const calc = calculateConsistentRate({ pickup, delivery, cargo, weight, truckType });
 
-    if (!distanceMiles || weight <= 0) {
-        distEl.textContent = distanceMiles ?? "—";
-        rpmEl.textContent = "—";
-        rateEl.textContent = "—";
-        return;
-    }
-
-    const fuelRate = 3.85;
-    const baseRatePerMile = 2.1;
-
-    const weightFactor = 1 + Math.min(weight / 10000, 1.5) * 0.35;
-    const fuelFactor = Math.max(0.85, fuelRate / 3.5);
-    const cargoFactor = getPreviewCargoMultiplier(cargo, truckType);
-    const truckFactor = getPreviewTruckMultiplier(truckType);
-
-    const ratePerMile = Number((baseRatePerMile * weightFactor * fuelFactor * cargoFactor * truckFactor).toFixed(2));
-    const autoRate = Number((distanceMiles * ratePerMile).toFixed(2));
-
-    distEl.textContent = distanceMiles;
-    rpmEl.textContent = ratePerMile.toFixed(2);
-    rateEl.textContent = autoRate.toFixed(2);
+    distEl.textContent = calc.distanceMiles ?? "—";
+    rpmEl.textContent = calc.ratePerMile !== null ? calc.ratePerMile.toFixed(2) : "—";
+    rateEl.textContent = calc.autoRate !== null ? calc.autoRate.toFixed(2) : "—";
 }
 
 ["pickup", "delivery", "cargo", "weight", "truckType"].forEach(id => {
@@ -427,6 +439,8 @@ if (loadForm) {
         const weight = Number(document.getElementById("weight").value);
         const truckType = document.getElementById("truckType")?.value || "MEDIUM";
 
+        const previewCalc = calculateConsistentRate({ pickup, delivery, cargo, weight, truckType });
+
         message.textContent = "Calculating auto rate & submitting load...";
 
         try {
@@ -441,14 +455,22 @@ if (loadForm) {
                     delivery,
                     cargo,
                     weight,
-                    truckType
+                    truckType,
+                    distanceMiles: previewCalc.distanceMiles,
+                    ratePerMile: previewCalc.ratePerMile,
+                    autoRate: previewCalc.autoRate
                 })
 
             });
 
             const createdLoad = created.load;
-            const rateSummary = createdLoad && (createdLoad.autoRate ?? createdLoad.rate) !== undefined
-                ? ` Auto Rate: $${createdLoad.autoRate ?? createdLoad.rate} (${createdLoad.distanceMiles ?? "—"} mi)`
+            const finalRate = createdLoad && (createdLoad.autoRate ?? createdLoad.rate) !== undefined
+                ? (createdLoad.autoRate ?? createdLoad.rate)
+                : previewCalc.autoRate;
+            const finalMiles = createdLoad?.distanceMiles ?? previewCalc.distanceMiles ?? "—";
+
+            const rateSummary = finalRate !== null && finalRate !== undefined
+                ? ` Auto Rate: $${finalRate} (${finalMiles} mi)`
                 : "";
 
             message.textContent = `Load submitted successfully!${rateSummary}`;
@@ -470,6 +492,126 @@ if (loadForm) {
 
     });
 
+}
+
+
+/* =====================================
+   EDIT & DELETE LOAD (SHIPPER / OWNER)
+===================================== */
+
+async function deleteLoad(loadId, button) {
+    if (!confirm("Are you sure you want to delete this load?")) return;
+
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = "Deleting...";
+
+    try {
+        await apiRequest(`/loads/${loadId}`, {
+            method: "DELETE"
+        });
+        loadAvailableLoads();
+    } catch (error) {
+        alert(error.message);
+        button.disabled = false;
+        button.textContent = originalText;
+    }
+}
+
+function renderEditFormOnCard(card, load) {
+    const existingEditor = card.querySelector(".edit-load-box");
+    if (existingEditor) {
+        existingEditor.remove();
+        return;
+    }
+
+    const editBox = document.createElement("div");
+    editBox.className = "edit-load-box";
+    editBox.style.marginTop = "12px";
+    editBox.style.padding = "12px";
+    editBox.style.borderRadius = "8px";
+    editBox.style.background = "#f9fafb";
+    editBox.style.border = "1px solid #d1d5db";
+
+    const currentTruck = String(load.truckType || "MEDIUM").toUpperCase();
+
+    editBox.innerHTML = `
+        <p style="margin: 0 0 8px;"><strong>Edit Load</strong></p>
+        <label style="display:block; margin-bottom:4px;">Company / Order</label>
+        <input type="text" class="edit-company" value="${escapeHTML(load.companyName || "")}" style="width:100%; margin-bottom:8px; padding:6px;">
+
+        <label style="display:block; margin-bottom:4px;">Pickup</label>
+        <input type="text" class="edit-pickup" value="${escapeHTML(load.pickup || "")}" style="width:100%; margin-bottom:8px; padding:6px;">
+
+        <label style="display:block; margin-bottom:4px;">Delivery</label>
+        <input type="text" class="edit-delivery" value="${escapeHTML(load.delivery || "")}" style="width:100%; margin-bottom:8px; padding:6px;">
+
+        <label style="display:block; margin-bottom:4px;">Cargo</label>
+        <input type="text" class="edit-cargo" value="${escapeHTML(load.cargo || "")}" style="width:100%; margin-bottom:8px; padding:6px;">
+
+        <label style="display:block; margin-bottom:4px;">Weight (kg)</label>
+        <input type="number" class="edit-weight" min="1" value="${escapeHTML(load.weight || "")}" style="width:100%; margin-bottom:8px; padding:6px;">
+
+        <label style="display:block; margin-bottom:4px;">Truck / Trailer</label>
+        <select class="edit-truck" style="width:100%; margin-bottom:10px; padding:6px;">
+            <option value="SMALL" ${currentTruck === "SMALL" ? "selected" : ""}>Box Truck (16ft - 26ft)</option>
+            <option value="MEDIUM" ${currentTruck === "MEDIUM" ? "selected" : ""}>53ft Semi / Dry Van</option>
+            <option value="REEFER" ${currentTruck === "REEFER" ? "selected" : ""}>Reefer / Cold Truck (Meat & Cold)</option>
+            <option value="LARGE" ${currentTruck === "LARGE" ? "selected" : ""}>Heavy / Flatbed / Double Trailers</option>
+        </select>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary save-edit-btn">Save Changes</button>
+            <button type="button" class="btn btn-outline cancel-edit-btn">Cancel</button>
+        </div>
+    `;
+
+    editBox.querySelector(".cancel-edit-btn").addEventListener("click", () => {
+        editBox.remove();
+    });
+
+    editBox.querySelector(".save-edit-btn").addEventListener("click", async saveBtn => {
+        const companyName = editBox.querySelector(".edit-company").value.trim();
+        const pickup = editBox.querySelector(".edit-pickup").value.trim();
+        const delivery = editBox.querySelector(".edit-delivery").value.trim();
+        const cargo = editBox.querySelector(".edit-cargo").value.trim();
+        const weight = Number(editBox.querySelector(".edit-weight").value);
+        const truckType = editBox.querySelector(".edit-truck").value;
+
+        if (!pickup || !delivery || !cargo || !weight || weight <= 0) {
+            alert("Please fill valid pickup, delivery, cargo, and weight.");
+            return;
+        }
+
+        const calc = calculateConsistentRate({ pickup, delivery, cargo, weight, truckType });
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Saving...";
+
+        try {
+            await apiRequest(`/loads/${load.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({
+                    companyName,
+                    pickup,
+                    delivery,
+                    cargo,
+                    weight,
+                    truckType,
+                    distanceMiles: calc.distanceMiles,
+                    ratePerMile: calc.ratePerMile,
+                    autoRate: calc.autoRate
+                })
+            });
+            loadAvailableLoads();
+        } catch (error) {
+            alert(error.message);
+            saveBtn.disabled = false;
+            saveBtn.textContent = "Save Changes";
+        }
+    });
+
+    card.appendChild(editBox);
 }
 
 
@@ -550,9 +692,18 @@ async function loadAvailableLoads() {
             const companyName = load.companyName || "Direct Shipper";
             const truckKey = String(load.truckType || "MEDIUM").toUpperCase();
             const truckText = TRUCK_LABELS[truckKey] || truckKey;
-            const distanceMiles = load.distanceMiles ?? "—";
-            const autoRate = load.autoRate ?? load.rate ?? "—";
-            const ratePerMile = load.ratePerMile ?? "—";
+
+            const calcFallback = calculateConsistentRate({
+                pickup: load.pickup,
+                delivery: load.delivery,
+                cargo: load.cargo,
+                weight: load.weight,
+                truckType: truckKey
+            });
+
+            const distanceMiles = load.distanceMiles ?? calcFallback.distanceMiles ?? "—";
+            const autoRate = load.autoRate ?? load.rate ?? calcFallback.autoRate ?? "—";
+            const ratePerMile = load.ratePerMile ?? calcFallback.ratePerMile ?? "—";
 
             const title = document.createElement("h3");
             title.textContent = `${load.pickup} → ${load.delivery}`;
@@ -575,14 +726,33 @@ async function loadAvailableLoads() {
             const rate = document.createElement("p");
             rate.innerHTML = `<strong>Auto Rate:</strong> $${escapeHTML(autoRate)} <span>($${escapeHTML(ratePerMile)}/mi)</span>`;
 
+            const actionsRow = document.createElement("div");
+            actionsRow.style.display = "flex";
+            actionsRow.style.gap = "8px";
+            actionsRow.style.flexWrap = "wrap";
+            actionsRow.style.marginTop = "10px";
+
             const acceptBtn = document.createElement("button");
             acceptBtn.type = "button";
             acceptBtn.className = "btn btn-primary";
-            acceptBtn.style.marginTop = "10px";
             acceptBtn.textContent = "Accept Load Direct";
             acceptBtn.addEventListener("click", () => acceptLoadDirect(load.id, acceptBtn));
 
-            card.append(title, companyEl, truckEl, distance, cargo, weight, rate, acceptBtn);
+            const editBtn = document.createElement("button");
+            editBtn.type = "button";
+            editBtn.className = "btn btn-outline";
+            editBtn.textContent = "Edit";
+            editBtn.addEventListener("click", () => renderEditFormOnCard(card, { ...load, companyName }));
+
+            const deleteBtn = document.createElement("button");
+            deleteBtn.type = "button";
+            deleteBtn.className = "btn btn-outline";
+            deleteBtn.textContent = "Delete";
+            deleteBtn.addEventListener("click", () => deleteLoad(load.id, deleteBtn));
+
+            actionsRow.append(acceptBtn, editBtn, deleteBtn);
+
+            card.append(title, companyEl, truckEl, distance, cargo, weight, rate, actionsRow);
 
             loadsList.appendChild(card);
 
