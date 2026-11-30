@@ -19,6 +19,21 @@ const loadSchema = z.object({
     truckType: z.enum(["SMALL", "MEDIUM", "REEFER", "LARGE"]).optional().default("MEDIUM"),
     distanceMiles: z.coerce.number().positive().max(10000).optional(),
     miles: z.coerce.number().positive().max(10000).optional(),
+    ratePerMile: z.coerce.number().positive().max(10000).optional(),
+    autoRate: z.coerce.number().positive().max(10000000).optional(),
+    message: z.string().trim().max(2000).optional()
+});
+
+const updateLoadSchema = z.object({
+    companyName: z.string().trim().max(150).optional(),
+    pickup: z.string().trim().min(2).max(200).optional(),
+    delivery: z.string().trim().min(2).max(200).optional(),
+    cargo: z.string().trim().min(2).max(200).optional(),
+    weight: z.coerce.number().positive().max(1000000).optional(),
+    truckType: z.enum(["SMALL", "MEDIUM", "REEFER", "LARGE"]).optional(),
+    distanceMiles: z.coerce.number().positive().max(10000).optional(),
+    ratePerMile: z.coerce.number().positive().max(10000).optional(),
+    autoRate: z.coerce.number().positive().max(10000000).optional(),
     message: z.string().trim().max(2000).optional()
 });
 
@@ -36,7 +51,7 @@ const KNOWN_DISTANCES = {
 
 function encodeCompanyInMessage(companyName, message) {
     const cleanCompany = String(companyName || "").trim();
-    const cleanMessage = String(message || "").trim();
+    const cleanMessage = String(message || "").trim().replace(/\[COMPANY:[^\]]+\]/gi, "").trim();
     const parts = [];
     if (cleanCompany) parts.push(`[COMPANY:${cleanCompany}]`);
     if (cleanMessage) parts.push(cleanMessage);
@@ -61,12 +76,12 @@ function estimateDistanceMiles(pickup, delivery, providedDistance) {
         return Number(providedDistance.toFixed(1));
     }
 
-    const key = `${pickup.toLowerCase()}->${delivery.toLowerCase()}`;
+    const key = `${String(pickup || "").toLowerCase()}->${String(delivery || "").toLowerCase()}`;
     if (KNOWN_DISTANCES[key]) {
         return KNOWN_DISTANCES[key];
     }
 
-    const combined = `${pickup.toLowerCase()}|${delivery.toLowerCase()}`;
+    const combined = `${String(pickup || "").toLowerCase()}|${String(delivery || "").toLowerCase()}`;
     let hash = 0;
     for (let i = 0; i < combined.length; i++) {
         hash = (hash * 31 + combined.charCodeAt(i)) % 450;
@@ -256,6 +271,127 @@ router.post(
                 load
             });
 
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+// UPDATE A LOAD (SHIPPER / CREATOR)
+router.patch(
+    "/:id",
+    authenticate,
+    authorize("SHIPPER"),
+    async (req, res, next) => {
+        try {
+            const validation = updateLoadSchema.safeParse(req.body);
+            if (!validation.success) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid update details."
+                });
+            }
+
+            const existingLoad = await prisma.load.findUnique({
+                where: { id: req.params.id }
+            });
+
+            if (!existingLoad) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Load not found."
+                });
+            }
+
+            if (existingLoad.shipperId !== req.user.id) {
+                return res.status(403).json({
+                    success: false,
+                    message: "You can only edit your own posted loads."
+                });
+            }
+
+            const nextPickup = validation.data.pickup ?? existingLoad.pickup;
+            const nextDelivery = validation.data.delivery ?? existingLoad.delivery;
+            const nextCargo = validation.data.cargo ?? existingLoad.cargo;
+            const nextWeight = validation.data.weight ?? existingLoad.weight;
+            const nextTruckType = validation.data.truckType ?? inferTruckType(existingLoad);
+            const nextCompanyName =
+                validation.data.companyName !== undefined
+                    ? (validation.data.companyName || "Direct Shipper")
+                    : extractCompanyFromLoad(existingLoad);
+
+            const pricing = calculateAutoPricing({
+                pickup: nextPickup,
+                delivery: nextDelivery,
+                cargo: nextCargo,
+                weight: nextWeight,
+                truckType: nextTruckType,
+                providedDistance: validation.data.distanceMiles
+            });
+
+            const updatedLoad = await prisma.load.update({
+                where: { id: existingLoad.id },
+                data: {
+                    pickup: nextPickup,
+                    delivery: nextDelivery,
+                    cargo: nextCargo,
+                    weight: nextWeight,
+                    message: encodeCompanyInMessage(nextCompanyName, validation.data.message)
+                }
+            });
+
+            res.json({
+                success: true,
+                message: "Load updated successfully.",
+                load: {
+                    ...updatedLoad,
+                    companyName: nextCompanyName,
+                    truckType: pricing.truckType,
+                    distanceMiles: pricing.distanceMiles,
+                    ratePerMile: pricing.ratePerMile,
+                    autoRate: pricing.autoRate,
+                    rate: pricing.autoRate
+                }
+            });
+        } catch (error) {
+            next(error);
+        }
+    }
+);
+
+// DELETE A LOAD (SHIPPER / CREATOR)
+router.delete(
+    "/:id",
+    authenticate,
+    authorize("SHIPPER"),
+    async (req, res, next) => {
+        try {
+            const existingLoad = await prisma.load.findUnique({
+                where: { id: req.params.id }
+            });
+
+            if (!existingLoad) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Load not found."
+                });
+            }
+
+            if (existingLoad.shipperId !== req.user.id) {
+                return res.status(403).json({
+                    success: false,
+                    message: "You can only delete your own posted loads."
+                });
+            }
+
+            await prisma.load.delete({
+                where: { id: existingLoad.id }
+            });
+
+            res.json({
+                success: true,
+                message: "Load deleted successfully."
+            });
         } catch (error) {
             next(error);
         }
