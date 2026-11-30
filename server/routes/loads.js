@@ -8,7 +8,7 @@ const {
 
 const router = express.Router();
 
-const ALLOWED_TRUCK_TYPES = ["SMALL", "MEDIUM", "LARGE"];
+const ALLOWED_TRUCK_TYPES = ["SMALL", "MEDIUM", "REEFER", "LARGE"];
 
 const loadSchema = z.object({
     companyName: z.string().trim().max(150).optional(),
@@ -16,7 +16,7 @@ const loadSchema = z.object({
     delivery: z.string().trim().min(2).max(200),
     cargo: z.string().trim().min(2).max(200),
     weight: z.coerce.number().positive().max(1000000),
-    truckType: z.enum(["SMALL", "MEDIUM", "LARGE"]).optional().default("MEDIUM"),
+    truckType: z.enum(["SMALL", "MEDIUM", "REEFER", "LARGE"]).optional().default("MEDIUM"),
     distanceMiles: z.coerce.number().positive().max(10000).optional(),
     miles: z.coerce.number().positive().max(10000).optional(),
     message: z.string().trim().max(2000).optional()
@@ -53,9 +53,29 @@ function estimateDistanceMiles(pickup, delivery, providedDistance) {
     return 120 + hash;
 }
 
-function getCargoMultiplier(cargo) {
+function isColdOrMeatCargo(cargo) {
     const normalized = String(cargo || "").toLowerCase();
-    if (normalized.includes("food") || normalized.includes("perishable") || normalized.includes("cold") || normalized.includes("reefer")) {
+    return (
+        normalized.includes("meat") ||
+        normalized.includes("beef") ||
+        normalized.includes("chicken") ||
+        normalized.includes("poultry") ||
+        normalized.includes("fish") ||
+        normalized.includes("seafood") ||
+        normalized.includes("dairy") ||
+        normalized.includes("frozen") ||
+        normalized.includes("cold") ||
+        normalized.includes("reefer") ||
+        normalized.includes("perishable")
+    );
+}
+
+function getCargoMultiplier(cargo, truckType) {
+    const normalized = String(cargo || "").toLowerCase();
+    if (truckType === "REEFER" || isColdOrMeatCargo(normalized)) {
+        return 1.2;
+    }
+    if (normalized.includes("food")) {
         return 1.15;
     }
     if (normalized.includes("hazmat") || normalized.includes("chemical") || normalized.includes("fragile")) {
@@ -71,6 +91,8 @@ function getTruckMultiplier(truckType) {
     switch (truckType) {
         case "SMALL":
             return 0.95;
+        case "REEFER":
+            return 1.25;
         case "LARGE":
             return 1.4;
         case "MEDIUM":
@@ -83,6 +105,9 @@ function inferTruckType(load) {
     if (load.truckType && ALLOWED_TRUCK_TYPES.includes(String(load.truckType).toUpperCase())) {
         return String(load.truckType).toUpperCase();
     }
+    if (isColdOrMeatCargo(load.cargo)) {
+        return "REEFER";
+    }
     const weight = Number(load.weight) || 0;
     if (weight >= 8000) return "LARGE";
     if (weight <= 1800) return "SMALL";
@@ -90,14 +115,18 @@ function inferTruckType(load) {
 }
 
 function calculateAutoPricing({ pickup, delivery, cargo, weight, truckType = "MEDIUM", providedDistance }) {
+    const resolvedTruckType = ALLOWED_TRUCK_TYPES.includes(String(truckType).toUpperCase())
+        ? String(truckType).toUpperCase()
+        : (isColdOrMeatCargo(cargo) ? "REEFER" : "MEDIUM");
+
     const distanceMiles = estimateDistanceMiles(pickup, delivery, providedDistance);
     const fuelRate = Number(process.env.FUEL_RATE_PER_GALLON) || 3.85;
     const baseRatePerMile = Number(process.env.BASE_RATE_PER_MILE) || 2.1;
 
     const weightFactor = 1 + Math.min(Number(weight) / 10000, 1.5) * 0.35;
     const fuelFactor = Math.max(0.85, fuelRate / 3.5);
-    const cargoFactor = getCargoMultiplier(cargo);
-    const truckFactor = getTruckMultiplier(truckType);
+    const cargoFactor = getCargoMultiplier(cargo, resolvedTruckType);
+    const truckFactor = getTruckMultiplier(resolvedTruckType);
 
     const ratePerMile = Number((baseRatePerMile * weightFactor * fuelFactor * cargoFactor * truckFactor).toFixed(2));
     const autoRate = Number((distanceMiles * ratePerMile).toFixed(2));
@@ -107,7 +136,7 @@ function calculateAutoPricing({ pickup, delivery, cargo, weight, truckType = "ME
         ratePerMile,
         autoRate,
         fuelRateUsed: fuelRate,
-        truckType
+        truckType: resolvedTruckType
     };
 }
 
