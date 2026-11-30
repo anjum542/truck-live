@@ -4,7 +4,11 @@
 
 const API_URL = window.TRUCKGO_API_URL || "https://truck-live-production-e4fe6245.up.railway.app/api";
 
-
+const TRUCK_LABELS = {
+    SMALL: "Box Truck (16ft - 26ft)",
+    MEDIUM: "53ft Semi / Dry Van / Reefer",
+    LARGE: "Heavy / Flatbed / Double Trailers"
+};
 
 
 /* =====================================
@@ -22,6 +26,7 @@ const loginForm = document.getElementById("login-form");
 const registerForm = document.getElementById("register-form");
 
 const loadsList = document.getElementById("loads-list");
+const truckFilter = document.getElementById("truck-filter");
 
 
 /* =====================================
@@ -285,32 +290,38 @@ if (loadForm) {
 
         }
 
+        const companyName = document.getElementById("companyName")?.value.trim() || "";
         const pickup = document.getElementById("pickup").value.trim();
-
         const delivery = document.getElementById("delivery").value.trim();
-
         const cargo = document.getElementById("cargo").value.trim();
-
         const weight = Number(document.getElementById("weight").value);
+        const truckType = document.getElementById("truckType")?.value || "MEDIUM";
 
-        message.textContent = "Submitting load...";
+        message.textContent = "Calculating auto rate & submitting load...";
 
         try {
 
-            await apiRequest("/loads", {
+            const created = await apiRequest("/loads", {
 
                 method: "POST",
 
                 body: JSON.stringify({
+                    companyName,
                     pickup,
                     delivery,
                     cargo,
-                    weight
+                    weight,
+                    truckType
                 })
 
             });
 
-            message.textContent = "Load submitted successfully!";
+            const createdLoad = created.load;
+            const rateSummary = createdLoad && (createdLoad.autoRate ?? createdLoad.rate) !== undefined
+                ? ` Auto Rate: $${createdLoad.autoRate ?? createdLoad.rate} (${createdLoad.distanceMiles ?? "—"} mi)`
+                : "";
+
+            message.textContent = `Load submitted successfully!${rateSummary}`;
 
             message.style.color = "green";
 
@@ -335,6 +346,27 @@ if (loadForm) {
    LOAD AVAILABLE LOADS
 ===================================== */
 
+async function acceptLoadDirect(loadId, button) {
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = "Accepting...";
+
+    try {
+        await apiRequest(`/loads/${loadId}/accept`, {
+            method: "POST"
+        });
+
+        button.textContent = "Load Accepted Direct!";
+        setTimeout(() => {
+            loadAvailableLoads();
+        }, 700);
+    } catch (error) {
+        alert(error.message);
+        button.disabled = false;
+        button.textContent = originalText;
+    }
+}
+
 async function loadAvailableLoads() {
 
     if (!loadsList) return;
@@ -355,7 +387,12 @@ async function loadAvailableLoads() {
 
     try {
 
-        const result = await apiRequest("/loads");
+        const selectedTruck = truckFilter?.value || "ALL";
+        const query = selectedTruck !== "ALL"
+            ? `?truckType=${encodeURIComponent(selectedTruck)}`
+            : "";
+
+        const result = await apiRequest(`/loads${query}`);
 
         const loads = result.loads || [];
 
@@ -363,7 +400,7 @@ async function loadAvailableLoads() {
 
             loadsList.innerHTML = `
                 <p class="loading-message">
-                    No available loads right now.
+                    No available loads match this selection right now.
                 </p>
             `;
 
@@ -379,16 +416,42 @@ async function loadAvailableLoads() {
 
             card.className = "service-card";
 
+            const companyName = load.companyName || "Direct Shipper";
+            const truckKey = String(load.truckType || "MEDIUM").toUpperCase();
+            const truckText = TRUCK_LABELS[truckKey] || truckKey;
+            const distanceMiles = load.distanceMiles ?? "—";
+            const autoRate = load.autoRate ?? load.rate ?? "—";
+            const ratePerMile = load.ratePerMile ?? "—";
+
             const title = document.createElement("h3");
             title.textContent = `${load.pickup} → ${load.delivery}`;
 
+            const companyEl = document.createElement("p");
+            companyEl.innerHTML = `<strong>Company / Order:</strong> ${escapeHTML(companyName)}`;
+
+            const truckEl = document.createElement("p");
+            truckEl.innerHTML = `<strong>Truck / Trailer:</strong> ${escapeHTML(truckText)}`;
+
+            const distance = document.createElement("p");
+            distance.innerHTML = `<strong>Distance:</strong> ${escapeHTML(distanceMiles)} miles`;
+
             const cargo = document.createElement("p");
-            cargo.textContent = `Cargo: ${load.cargo}`;
+            cargo.innerHTML = `<strong>Cargo:</strong> ${escapeHTML(load.cargo)}`;
 
             const weight = document.createElement("p");
-            weight.textContent = `Weight: ${load.weight} kg`;
+            weight.innerHTML = `<strong>Weight:</strong> ${escapeHTML(load.weight)} kg`;
 
-            card.append(title, cargo, weight);
+            const rate = document.createElement("p");
+            rate.innerHTML = `<strong>Auto Rate:</strong> $${escapeHTML(autoRate)} <span>($${escapeHTML(ratePerMile)}/mi)</span>`;
+
+            const acceptBtn = document.createElement("button");
+            acceptBtn.type = "button";
+            acceptBtn.className = "btn btn-primary";
+            acceptBtn.style.marginTop = "10px";
+            acceptBtn.textContent = "Accept Load Direct";
+            acceptBtn.addEventListener("click", () => acceptLoadDirect(load.id, acceptBtn));
+
+            card.append(title, companyEl, truckEl, distance, cargo, weight, rate, acceptBtn);
 
             loadsList.appendChild(card);
 
@@ -404,6 +467,12 @@ async function loadAvailableLoads() {
 
     }
 
+}
+
+if (truckFilter) {
+    truckFilter.addEventListener("change", () => {
+        loadAvailableLoads();
+    });
 }
 
 
