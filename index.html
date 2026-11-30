@@ -98,7 +98,7 @@
 
                     <div class="stat">
                         <span>Equipment</span>
-                        <strong>Box, 53ft &amp; Doubles</strong>
+                        <strong>Box, 53ft, Reefer &amp; Doubles</strong>
                     </div>
 
                     <div class="stat">
@@ -129,7 +129,7 @@
                     <article class="service-card">
                         <h3>Find Loads</h3>
                         <p>
-                            Drivers filter loads by truck or trailer size and see
+                            Drivers filter loads by truck, reefer, or trailer size and see
                             company order details, route miles, weight, and auto rate upfront.
                         </p>
                     </article>
@@ -145,8 +145,8 @@
                     <article class="service-card">
                         <h3>USA Equipment Matching</h3>
                         <p>
-                            Match loads with Box Trucks, 53ft Semi / Dry Van / Reefer,
-                            or Heavy / Flatbed / Double Trailers.
+                            Match loads with Box Trucks, 53ft Semi / Dry Van,
+                            Reefer / Cold Trucks, or Heavy / Flatbed / Double Trailers.
                         </p>
                     </article>
 
@@ -173,7 +173,7 @@
                 <h2>Find Available Loads</h2>
 
                 <p class="section-description">
-                    Select your truck or trailer type to view route miles, weight, company order, and auto rate.
+                    Select your truck, reefer, or trailer type to view route miles, weight, company order, and auto rate.
                 </p>
 
                 <div class="load-filter-bar" style="margin-bottom: 18px;">
@@ -181,7 +181,8 @@
                     <select id="truck-filter" name="truck-filter">
                         <option value="ALL">All Trucks &amp; Trailers</option>
                         <option value="SMALL">Box Truck (16ft - 26ft)</option>
-                        <option value="MEDIUM">53ft Semi / Dry Van / Reefer</option>
+                        <option value="MEDIUM">53ft Semi / Dry Van</option>
+                        <option value="REEFER">Reefer / Cold Truck (Meat &amp; Cold)</option>
                         <option value="LARGE">Heavy / Flatbed / Double Trailers</option>
                     </select>
                 </div>
@@ -255,7 +256,7 @@
                         type="text"
                         id="cargo"
                         name="cargo"
-                        placeholder="Enter cargo type (e.g., Food, Electronics, Parcels)"
+                        placeholder="Enter cargo type (e.g., Meat, Food, Electronics)"
                         required
                     >
 
@@ -268,7 +269,7 @@
                         id="weight"
                         name="weight"
                         min="1"
-                        placeholder="Enter weight in kg"
+                        placeholder="Enter weight in kg (e.g., 4000)"
                         required
                     >
 
@@ -278,7 +279,8 @@
 
                     <select id="truckType" name="truckType" required>
                         <option value="SMALL">Box Truck (16ft - 26ft / City &amp; Light)</option>
-                        <option value="MEDIUM" selected>53ft Semi / Dry Van / Reefer (Standard Highway)</option>
+                        <option value="MEDIUM" selected>53ft Semi / Dry Van (Standard Highway)</option>
+                        <option value="REEFER">Reefer / Cold Truck (Meat, Dairy &amp; Cold Chain)</option>
                         <option value="LARGE">Heavy / Flatbed / Double Trailers (53ft+ / Doubles)</option>
                     </select>
 
@@ -303,7 +305,7 @@
                 <h2>Your Company</h2>
 
                 <p class="section-description">
-                    Manage your trucks, trailers, drivers, and direct freight operations in one place.
+                    Manage your trucks, reefers, trailers, drivers, and direct freight operations in one place.
                 </p>
 
                 <div class="company-features">
