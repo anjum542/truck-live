@@ -11,6 +11,18 @@ const TRUCK_LABELS = {
     LARGE: "Heavy / Flatbed / Double Trailers"
 };
 
+const KNOWN_DISTANCES = {
+    "florida->miami": 255,
+    "miami->florida": 255,
+    "orlando->miami": 235,
+    "miami->orlando": 235,
+    "atlanta->miami": 660,
+    "houston->dallas": 240,
+    "los angeles->phoenix": 370,
+    "chicago->dallas": 925,
+    "new york->atlanta": 860
+};
+
 
 /* =====================================
    ELEMENTS
@@ -100,6 +112,123 @@ document.addEventListener("keydown", event => {
         closeModal(registerModal);
     }
 
+});
+
+
+/* =====================================
+   LIVE RATE PREVIEW CALCULATOR
+===================================== */
+
+function isColdOrMeatCargo(cargo) {
+    const normalized = String(cargo || "").toLowerCase();
+    return (
+        normalized.includes("meat") ||
+        normalized.includes("beef") ||
+        normalized.includes("chicken") ||
+        normalized.includes("poultry") ||
+        normalized.includes("fish") ||
+        normalized.includes("seafood") ||
+        normalized.includes("dairy") ||
+        normalized.includes("frozen") ||
+        normalized.includes("cold") ||
+        normalized.includes("reefer") ||
+        normalized.includes("perishable")
+    );
+}
+
+function estimatePreviewDistance(pickup, delivery) {
+    const p = String(pickup || "").trim().toLowerCase();
+    const d = String(delivery || "").trim().toLowerCase();
+    if (!p || !d) return null;
+
+    const key = `${p}->${d}`;
+    if (KNOWN_DISTANCES[key]) {
+        return KNOWN_DISTANCES[key];
+    }
+
+    const combined = `${p}|${d}`;
+    let hash = 0;
+    for (let i = 0; i < combined.length; i++) {
+        hash = (hash * 31 + combined.charCodeAt(i)) % 450;
+    }
+    return 120 + hash;
+}
+
+function getPreviewTruckMultiplier(truckType) {
+    switch (truckType) {
+        case "SMALL":
+            return 0.95;
+        case "REEFER":
+            return 1.25;
+        case "LARGE":
+            return 1.4;
+        case "MEDIUM":
+        default:
+            return 1.15;
+    }
+}
+
+function getPreviewCargoMultiplier(cargo, truckType) {
+    const normalized = String(cargo || "").toLowerCase();
+    if (truckType === "REEFER" || isColdOrMeatCargo(normalized)) {
+        return 1.2;
+    }
+    if (normalized.includes("food")) {
+        return 1.15;
+    }
+    if (normalized.includes("hazmat") || normalized.includes("chemical") || normalized.includes("fragile")) {
+        return 1.25;
+    }
+    if (normalized.includes("heavy") || normalized.includes("machinery") || normalized.includes("steel") || normalized.includes("double")) {
+        return 1.25;
+    }
+    return 1.0;
+}
+
+function updateLiveRatePreview() {
+    const distEl = document.getElementById("preview-distance");
+    const rpmEl = document.getElementById("preview-rpm");
+    const rateEl = document.getElementById("preview-rate");
+
+    if (!distEl || !rpmEl || !rateEl) return;
+
+    const pickup = document.getElementById("pickup")?.value.trim() || "";
+    const delivery = document.getElementById("delivery")?.value.trim() || "";
+    const cargo = document.getElementById("cargo")?.value.trim() || "";
+    const weight = Number(document.getElementById("weight")?.value || 0);
+    const truckType = document.getElementById("truckType")?.value || "MEDIUM";
+
+    const distanceMiles = estimatePreviewDistance(pickup, delivery);
+
+    if (!distanceMiles || weight <= 0) {
+        distEl.textContent = distanceMiles ?? "—";
+        rpmEl.textContent = "—";
+        rateEl.textContent = "—";
+        return;
+    }
+
+    const fuelRate = 3.85;
+    const baseRatePerMile = 2.1;
+
+    const weightFactor = 1 + Math.min(weight / 10000, 1.5) * 0.35;
+    const fuelFactor = Math.max(0.85, fuelRate / 3.5);
+    const cargoFactor = getPreviewCargoMultiplier(cargo, truckType);
+    const truckFactor = getPreviewTruckMultiplier(truckType);
+
+    const ratePerMile = Number((baseRatePerMile * weightFactor * fuelFactor * cargoFactor * truckFactor).toFixed(2));
+    const autoRate = Number((distanceMiles * ratePerMile).toFixed(2));
+
+    distEl.textContent = distanceMiles;
+    rpmEl.textContent = ratePerMile.toFixed(2);
+    rateEl.textContent = autoRate.toFixed(2);
+}
+
+["pickup", "delivery", "cargo", "weight", "truckType"].forEach(id => {
+    const field = document.getElementById(id);
+    if (field) {
+        field.addEventListener("input", updateLiveRatePreview);
+        field.addEventListener("change", updateLiveRatePreview);
+    }
 });
 
 
@@ -327,6 +456,7 @@ if (loadForm) {
             message.style.color = "green";
 
             loadForm.reset();
+            updateLiveRatePreview();
 
             loadAvailableLoads();
 
@@ -519,6 +649,7 @@ function logoutTruckGo() {
 
 document.addEventListener("DOMContentLoaded", () => {
 
+    updateLiveRatePreview();
     loadAvailableLoads();
 
     console.log("TruckGo application initialized.");
