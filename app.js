@@ -2,7 +2,8 @@
    TRUCKGO FRONTEND APPLICATION
 ===================================== */
 
-const API_URL = window.TRUCKGO_API_URL || "http://localhost:5000/api";
+const API_URL = window.TRUCKGO_API_URL || "https://truck-live-production-e4fe6245.up.railway.app/api";
+
 
 
 /* =====================================
