@@ -58,18 +58,19 @@
                 <div class="hero-text">
 
                     <span class="badge">
-                        GLOBAL TRUCKING MARKETPLACE
+                        DIRECT SHIPPER TO DRIVER MARKETPLACE
                     </span>
 
                     <h1>
                         Move Loads.<br>
-                        Find Trucks.<br>
-                        <span>Go Global.</span>
+                        Auto Rates.<br>
+                        <span>Zero Dispatchers.</span>
                     </h1>
 
                     <p>
-                        Connect with verified shippers, truck drivers
-                        and transport companies around the world.
+                        Transparent, automated pricing based on miles, cargo weight,
+                        truck size, and fuel rates—connecting shippers directly with
+                        drivers and truck owners.
                     </p>
 
                     <div class="hero-buttons">
@@ -91,18 +92,18 @@
                     <h3>TruckGo Marketplace</h3>
 
                     <div class="stat">
-                        <span>Global Network</span>
-                        <strong>Worldwide</strong>
+                        <span>Pricing</span>
+                        <strong>Auto Rate / Mile</strong>
                     </div>
 
                     <div class="stat">
-                        <span>Load Matching</span>
-                        <strong>Smart Matching</strong>
+                        <span>Truck Matching</span>
+                        <strong>Small &amp; Large</strong>
                     </div>
 
                     <div class="stat">
-                        <span>Empty Truck Finder</span>
-                        <strong>Return Loads</strong>
+                        <span>Middleman</span>
+                        <strong>No Dispatcher</strong>
                     </div>
 
                 </div>
@@ -120,7 +121,7 @@
                 <h2>TruckGo Services</h2>
 
                 <p class="section-description">
-                    One platform for the global transportation industry.
+                    One platform for direct, transparent transportation.
                 </p>
 
                 <div class="service-grid">
@@ -128,32 +129,32 @@
                     <article class="service-card">
                         <h3>Find Loads</h3>
                         <p>
-                            Drivers can find available loads
-                            according to their truck and route.
+                            Drivers can filter loads by small or large truck and see
+                            exact miles, weight, and auto rate upfront.
                         </p>
                     </article>
 
                     <article class="service-card">
                         <h3>Post a Load</h3>
                         <p>
-                            Shippers can publish transportation
-                            requirements on the marketplace.
+                            Shippers publish loads with automatic rate calculation
+                            and no dispatcher delays.
                         </p>
                     </article>
 
                     <article class="service-card">
                         <h3>Smart Matching</h3>
                         <p>
-                            Match suitable loads with eligible
-                            drivers and trucks.
+                            Match loads with the right truck size—small trucks for
+                            light/city loads and large trucks for heavy hauls.
                         </p>
                     </article>
 
                     <article class="service-card">
-                        <h3>Return Loads</h3>
+                        <h3>Direct Booking</h3>
                         <p>
-                            Help drivers find loads near their
-                            destination and return route.
+                            Drivers accept loads directly with clear rate visibility
+                            from pickup to delivery.
                         </p>
                     </article>
 
@@ -172,8 +173,18 @@
                 <h2>Find Available Loads</h2>
 
                 <p class="section-description">
-                    Search for transportation opportunities.
+                    Filter by your truck size and view route miles, weight, and auto rate.
                 </p>
+
+                <div class="load-filter-bar" style="margin-bottom: 18px;">
+                    <label for="truck-filter"><strong>Select Your Truck Size:</strong></label>
+                    <select id="truck-filter" name="truck-filter">
+                        <option value="ALL">All Trucks (Small &amp; Large)</option>
+                        <option value="SMALL">Small Truck Only</option>
+                        <option value="MEDIUM">Medium Truck Only</option>
+                        <option value="LARGE">Large Truck Only</option>
+                    </select>
+                </div>
 
                 <div id="loads-list">
 
@@ -196,7 +207,7 @@
                 <h2>Post Your Load</h2>
 
                 <p class="section-description">
-                    Enter your shipment details.
+                    Enter your shipment details for instant auto rate calculation.
                 </p>
 
                 <form id="load-form" class="main-form">
@@ -233,7 +244,7 @@
                         type="text"
                         id="cargo"
                         name="cargo"
-                        placeholder="Enter cargo type"
+                        placeholder="Enter cargo type (e.g., Food, Electronics)"
                         required
                     >
 
@@ -246,9 +257,19 @@
                         id="weight"
                         name="weight"
                         min="1"
-                        placeholder="Enter weight"
+                        placeholder="Enter weight in kg"
                         required
                     >
+
+                    <label for="truckType">
+                        Truck Size Needed
+                    </label>
+
+                    <select id="truckType" name="truckType" required>
+                        <option value="SMALL">Small Truck (Light / City Loads)</option>
+                        <option value="MEDIUM" selected>Medium Truck (Standard Loads)</option>
+                        <option value="LARGE">Large Truck / Semi (Heavy / Long Haul)</option>
+                    </select>
 
                     <button type="submit" class="btn btn-primary">
                         Submit Load
