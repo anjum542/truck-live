@@ -62,6 +62,14 @@ const VALID_DOC_TYPES = [
   "OTHER",
 ];
 
+const ALLOWED_TRANSITIONS = {
+  AVAILABLE: ["ACCEPTED"],
+  ACCEPTED: ["PICKED_UP"],
+  PICKED_UP: ["IN_TRANSIT"],
+  IN_TRANSIT: ["DELIVERED"],
+  DELIVERED: [],
+};
+
 function calculatePricing({ role, distanceValue, weightValue, truckType, distanceUnit, isCrossBorder }) {
   const perMileMap = {
     BOX: 1.85,
@@ -503,175 +511,284 @@ router.get("/loads", requireAuth, async (req, res) => {
   }
 });
 
+// 6b. Get Single Load By ID
+router.get("/loads/:id", requireAuth, async (req, res) => {
+  try {
+    const load = await prisma.load.findUnique({
+      where: { id: req.params.id },
+      include: {
+        driver: {
+          select: { id: true, fullName: true, locationShared: true, lastLat: true, lastLng: true, lastLocAt: true },
+        },
+        invoice: true,
+      },
+    });
+
+    if (!load) {
+      return res.status(404).json({ error: "Load not found" });
+    }
+
+    const canAccess =
+      ["SUPER_ADMIN", "WORKER"].includes(req.user.role) ||
+      [load.shipperId, load.driverId, load.truckOwnerId].includes(req.user.id);
+
+    if (!canAccess) {
+      return res.status(403).json({ error: "Forbidden for this load" });
+    }
+
+    const tracking =
+      load.driver && load.driver.locationShared
+        ? { shared: true, lat: load.driver.lastLat, lng: load.driver.lastLng, updatedAt: load.driver.lastLocAt }
+        : { shared: false, lat: null, lng: null, updatedAt: null };
+
+    const result = {
+      id: load.id,
+      title: load.title,
+      cargoType: load.cargoType,
+      truckType: load.truckType,
+      region: load.region,
+      currency: load.currency,
+      distanceUnit: load.distanceUnit,
+      weightUnit: load.weightUnit,
+      weightValue: load.weightValue,
+      distanceValue: load.distanceValue,
+      originCountry: load.originCountry,
+      destinationCountry: load.destinationCountry,
+      isCrossBorder: load.isCrossBorder,
+      borderPoint: load.borderPoint,
+      customsStatus: load.customsStatus,
+      pickupLocation: load.pickupLocation,
+      deliveryLocation: load.deliveryLocation,
+      scheduledDate: load.scheduledDate,
+      isReturnLoad: load.isReturnLoad,
+      status: load.status,
+      paymentStatus: load.paymentStatus,
+      baseRate: load.baseRate,
+      driverName: load.driver ? load.driver.fullName : null,
+      tracking,
+      invoice: load.invoice,
+    };
+
+    if (req.user.role === "DRIVER" || req.user.role === "TRUCK_OWNER") {
+      result.estimatedPayout = load.driverPayout;
+    }
+    if (req.user.role === "SUPER_ADMIN") {
+      result.adminFinance = {
+        shipperId: load.shipperId,
+        marginPercent: load.marginPercent,
+        marginAmount: load.marginAmount,
+        platformFee: load.platformFee,
+        driverPayout: load.driverPayout,
+      };
+    }
+
+    res.json({ data: result });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch load" });
+  }
+});
+
 // 7. Customs Status
 router.post("/loads/:id/customs", requireAuth, async (req, res) => {
-  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
-  if (!load || !load.isCrossBorder) return res.status(400).json({ error: "Not a cross-border load" });
+  try {
+    const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+    if (!load || !load.isCrossBorder) return res.status(400).json({ error: "Not a cross-border load" });
 
-  const allowed =
-    req.user.role === "SUPER_ADMIN" ||
-    req.user.role === "WORKER" ||
-    load.shipperId === req.user.id ||
-    load.driverId === req.user.id;
-  if (!allowed) return res.status(403).json({ error: "Forbidden" });
+    const allowed =
+      req.user.role === "SUPER_ADMIN" ||
+      req.user.role === "WORKER" ||
+      load.shipperId === req.user.id ||
+      load.driverId === req.user.id;
+    if (!allowed) return res.status(403).json({ error: "Forbidden" });
 
-  const nextCustoms = req.body.customsStatus === "CLEARED" ? "CLEARED" : "PENDING_DOCS";
-  const updated = await prisma.load.update({
-    where: { id: load.id },
-    data: { customsStatus: nextCustoms },
-  });
+    const nextCustoms = req.body.customsStatus === "CLEARED" ? "CLEARED" : "PENDING_DOCS";
+    const updated = await prisma.load.update({
+      where: { id: load.id },
+      data: { customsStatus: nextCustoms },
+    });
 
-  await postStageAlert(
-    load.id,
-    req.user.id,
-    `Border / Customs status updated to ${nextCustoms} (${load.originCountry} -> ${load.destinationCountry}).`
-  );
-  res.json({ id: updated.id, customsStatus: updated.customsStatus });
+    await postStageAlert(
+      load.id,
+      req.user.id,
+      `Border / Customs status updated to ${nextCustoms} (${load.originCountry} -> ${load.destinationCountry}).`
+    );
+    res.json({ id: updated.id, customsStatus: updated.customsStatus });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update customs status" });
+  }
 });
 
 // 8. Edit Load
 router.patch("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async (req, res) => {
-  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
-  if (!load) return res.status(404).json({ error: "Load not found" });
-  if (load.shipperId !== req.user.id) return res.status(403).json({ error: "Not your load" });
-  if (load.status !== "AVAILABLE") {
-    return res.status(400).json({ error: "Cannot edit load after acceptance" });
-  }
+  try {
+    const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+    if (!load) return res.status(404).json({ error: "Load not found" });
+    if (load.shipperId !== req.user.id) return res.status(403).json({ error: "Not your load" });
+    if (load.status !== "AVAILABLE") {
+      return res.status(400).json({ error: "Cannot edit load after acceptance" });
+    }
 
-  const updated = await prisma.load.update({
-    where: { id: load.id },
-    data: {
-      title: req.body.title ?? load.title,
-      cargoType: req.body.cargoType ?? load.cargoType,
-      scheduledDate: req.body.scheduledDate ? new Date(req.body.scheduledDate) : load.scheduledDate,
-    },
-  });
-  res.json(updated);
+    const updated = await prisma.load.update({
+      where: { id: load.id },
+      data: {
+        title: req.body.title ?? load.title,
+        cargoType: req.body.cargoType ?? load.cargoType,
+        scheduledDate: req.body.scheduledDate ? new Date(req.body.scheduledDate) : load.scheduledDate,
+      },
+    });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update load" });
+  }
 });
 
 // 9. Delete Load
 router.delete("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async (req, res) => {
-  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
-  if (!load) return res.status(404).json({ error: "Load not found" });
-  if (load.shipperId !== req.user.id) return res.status(403).json({ error: "Not your load" });
-  if (load.status !== "AVAILABLE") {
-    return res.status(400).json({ error: "Cannot delete load after acceptance" });
-  }
+  try {
+    const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+    if (!load) return res.status(404).json({ error: "Load not found" });
+    if (load.shipperId !== req.user.id) return res.status(403).json({ error: "Not your load" });
+    if (load.status !== "AVAILABLE") {
+      return res.status(400).json({ error: "Cannot delete load after acceptance" });
+    }
 
-  await prisma.load.delete({ where: { id: load.id } });
-  res.json({ deleted: true, id: load.id });
+    await prisma.load.delete({ where: { id: load.id } });
+    res.json({ deleted: true, id: load.id });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to delete load" });
+  }
 });
 
 // 10. Accept Load
 router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"), requireVerifiedUser, async (req, res) => {
-  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
-  if (!load) return res.status(404).json({ error: "Load not found" });
-  if (load.status !== "AVAILABLE") return res.status(409).json({ error: "Load no longer available" });
+  try {
+    const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+    if (!load) return res.status(404).json({ error: "Load not found" });
+    if (load.status !== "AVAILABLE" || load.driverId) {
+      return res.status(409).json({ error: "Load no longer available" });
+    }
 
-  const updated = await prisma.load.update({
-    where: { id: load.id },
-    data: {
-      status: "ACCEPTED",
-      paymentStatus: "HELD",
-      driverId: req.user.role === "DRIVER" ? req.user.id : req.body.driverId || req.user.id,
-      truckOwnerId: req.user.role === "TRUCK_OWNER" ? req.user.id : null,
-      acceptedAt: new Date(),
-    },
-  });
-
-  await postStageAlert(load.id, req.user.id, `Order ACCEPTED by ${req.user.fullName}. Payment HELD.`);
-  await logAudit(req.user.id, "ACCEPT_LOAD", "LOAD", load.id);
-  res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
-});
-
-// 11. Progress Status
-router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER", "WORKER"), async (req, res) => {
-  const { nextStatus } = req.body;
-  const allowedFlow = {
-    ACCEPTED: "PICKED_UP",
-    PICKED_UP: "IN_TRANSIT",
-    IN_TRANSIT: "DELIVERED",
-  };
-
-  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
-  if (!load) return res.status(404).json({ error: "Load not found" });
-  if (req.user.role === "DRIVER" && load.driverId !== req.user.id) {
-    return res.status(403).json({ error: "Not assigned to this driver" });
-  }
-  if (allowedFlow[load.status] !== nextStatus) {
-    return res.status(400).json({ error: `Invalid transition from ${load.status} to ${nextStatus}` });
-  }
-
-  const now = new Date();
-  const data = { status: nextStatus };
-  if (nextStatus === "PICKED_UP") data.pickedUpAt = now;
-  if (nextStatus === "IN_TRANSIT") data.inTransitAt = now;
-  if (nextStatus === "DELIVERED") {
-    data.deliveredAt = now;
-    data.paymentStatus = "RELEASED";
-    data.invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${load.id.slice(-4).toUpperCase()}`;
-  }
-
-  const updated = await prisma.load.update({ where: { id: load.id }, data });
-
-  if (nextStatus === "DELIVERED") {
-    await prisma.invoice.upsert({
-      where: { loadId: load.id },
-      update: {},
-      create: {
-        invoiceNumber: updated.invoiceNumber,
-        loadId: load.id,
-        issuedToId: load.shipperId,
-        currency: load.currency,
-        totalAmount: load.baseRate,
-        platformFee: load.platformFee,
+    const updated = await prisma.load.update({
+      where: { id: load.id },
+      data: {
+        status: "ACCEPTED",
+        paymentStatus: "HELD",
+        driverId: req.user.role === "DRIVER" ? req.user.id : req.body.driverId || req.user.id,
+        truckOwnerId: req.user.role === "TRUCK_OWNER" ? req.user.id : null,
+        acceptedAt: new Date(),
       },
     });
-    await postStageAlert(
-      load.id,
-      req.user.id,
-      `Order DELIVERED! Payment RELEASED (${load.currency} ${load.driverPayout}). Invoice ${updated.invoiceNumber} ready.`
-    );
-  } else if (nextStatus === "PICKED_UP") {
-    await postStageAlert(load.id, req.user.id, `Order PICKED UP by ${req.user.fullName}.`);
-  }
 
-  await logAudit(req.user.id, `STATUS_${nextStatus}`, "LOAD", load.id);
-  res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
+    await postStageAlert(load.id, req.user.id, `Order ACCEPTED by ${req.user.fullName}. Payment HELD.`);
+    await logAudit(req.user.id, "ACCEPT_LOAD", "LOAD", load.id);
+    res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to accept load" });
+  }
+});
+
+// 11. Progress Status (Role -> Validation -> Assignment -> Transition)
+router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER", "WORKER"), async (req, res) => {
+  try {
+    const { nextStatus } = req.body || {};
+
+    const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+    if (!load) return res.status(404).json({ error: "Load not found" });
+
+    if (req.user.role === "DRIVER" && load.driverId !== req.user.id) {
+      return res.status(403).json({ error: "Not assigned to this driver" });
+    }
+
+    if (!nextStatus || typeof nextStatus !== "string") {
+      return res.status(400).json({ error: "nextStatus is required" });
+    }
+
+    const allowedNext = ALLOWED_TRANSITIONS[load.status] || [];
+    if (!allowedNext.includes(nextStatus)) {
+      return res.status(400).json({ error: `Invalid transition from ${load.status} to ${nextStatus}` });
+    }
+
+    const now = new Date();
+    const data = { status: nextStatus };
+    if (nextStatus === "PICKED_UP") data.pickedUpAt = now;
+    if (nextStatus === "IN_TRANSIT") data.inTransitAt = now;
+    if (nextStatus === "DELIVERED") {
+      data.deliveredAt = now;
+      data.paymentStatus = "RELEASED";
+      data.invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${load.id.slice(-4).toUpperCase()}`;
+    }
+
+    const updated = await prisma.load.update({ where: { id: load.id }, data });
+
+    if (nextStatus === "DELIVERED") {
+      await prisma.invoice.upsert({
+        where: { loadId: load.id },
+        update: {},
+        create: {
+          invoiceNumber: updated.invoiceNumber,
+          loadId: load.id,
+          issuedToId: load.shipperId,
+          currency: load.currency,
+          totalAmount: load.baseRate,
+          platformFee: load.platformFee,
+        },
+      });
+      await postStageAlert(
+        load.id,
+        req.user.id,
+        `Order DELIVERED! Payment RELEASED (${load.currency} ${load.driverPayout}). Invoice ${updated.invoiceNumber} ready.`
+      );
+    } else if (nextStatus === "PICKED_UP") {
+      await postStageAlert(load.id, req.user.id, `Order PICKED UP by ${req.user.fullName}.`);
+    }
+
+    await logAudit(req.user.id, `STATUS_${nextStatus}`, "LOAD", load.id);
+    res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to progress status" });
+  }
 });
 
 // 12. Location Toggle
 router.post("/location/toggle", requireAuth, allowRoles("DRIVER"), async (req, res) => {
-  const { locationShared, lat, lng } = req.body;
-  const updated = await prisma.user.update({
-    where: { id: req.user.id },
-    data: {
-      locationShared: Boolean(locationShared),
-      lastLat: locationShared && typeof lat === "number" ? lat : null,
-      lastLng: locationShared && typeof lng === "number" ? lng : null,
-      lastLocAt: locationShared ? new Date() : null,
-    },
-    select: { id: true, locationShared: true, lastLat: true, lastLng: true },
-  });
-  res.json(updated);
+  try {
+    const { locationShared, lat, lng } = req.body;
+    const updated = await prisma.user.update({
+      where: { id: req.user.id },
+      data: {
+        locationShared: Boolean(locationShared),
+        lastLat: locationShared && typeof lat === "number" ? lat : null,
+        lastLng: locationShared && typeof lng === "number" ? lng : null,
+        lastLocAt: locationShared ? new Date() : null,
+      },
+      select: { id: true, locationShared: true, lastLat: true, lastLng: true },
+    });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to toggle location" });
+  }
 });
 
 // 13. Messages & Documents
 router.get("/loads/:id/messages", requireAuth, async (req, res) => {
-  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
-  if (!load) return res.status(404).json({ error: "Load not found" });
+  try {
+    const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+    if (!load) return res.status(404).json({ error: "Load not found" });
 
-  const canAccess =
-    ["SUPER_ADMIN", "WORKER"].includes(req.user.role) ||
-    [load.shipperId, load.driverId, load.truckOwnerId].includes(req.user.id);
-  if (!canAccess) return res.status(403).json({ error: "Access denied" });
+    const canAccess =
+      ["SUPER_ADMIN", "WORKER"].includes(req.user.role) ||
+      [load.shipperId, load.driverId, load.truckOwnerId].includes(req.user.id);
+    if (!canAccess) return res.status(403).json({ error: "Access denied" });
 
-  const messages = await prisma.loadMessage.findMany({
-    where: { loadId: load.id },
-    orderBy: { createdAt: "asc" },
-    include: { sender: { select: { fullName: true, role: true } } },
-  });
-  res.json(messages);
+    const messages = await prisma.loadMessage.findMany({
+      where: { loadId: load.id },
+      orderBy: { createdAt: "asc" },
+      include: { sender: { select: { fullName: true, role: true } } },
+    });
+    res.json(messages);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch messages" });
+  }
 });
 
 router.post("/loads/:id/messages", requireAuth, upload.single("file"), async (req, res) => {
@@ -701,74 +818,90 @@ router.post("/loads/:id/messages", requireAuth, upload.single("file"), async (re
 
 // 14. Monthly Ledger
 router.get("/ledger/monthly", requireAuth, async (req, res) => {
-  const month = req.query.month || new Date().toISOString().slice(0, 7);
-  const start = new Date(`${month}-01T00:00:00.000Z`);
-  const end = new Date(start);
-  end.setMonth(end.getMonth() + 1);
+  try {
+    const month = req.query.month || new Date().toISOString().slice(0, 7);
+    const start = new Date(`${month}-01T00:00:00.000Z`);
+    const end = new Date(start);
+    end.setMonth(end.getMonth() + 1);
 
-  const where = { createdAt: { gte: start, lt: end } };
-  if (["DIRECT_SHIPPER", "BROKER"].includes(req.user.role)) where.shipperId = req.user.id;
-  if (req.user.role === "DRIVER") where.driverId = req.user.id;
-  if (req.user.role === "TRUCK_OWNER") where.truckOwnerId = req.user.id;
+    const where = { createdAt: { gte: start, lt: end } };
+    if (["DIRECT_SHIPPER", "BROKER"].includes(req.user.role)) where.shipperId = req.user.id;
+    if (req.user.role === "DRIVER") where.driverId = req.user.id;
+    if (req.user.role === "TRUCK_OWNER") where.truckOwnerId = req.user.id;
 
-  const loads = await prisma.load.findMany({ where });
-  const delivered = loads.filter((l) => l.status === "DELIVERED");
+    const loads = await prisma.load.findMany({ where });
+    const delivered = loads.filter((l) => l.status === "DELIVERED");
 
-  const summary = {
-    month,
-    totalLoads: loads.length,
-    deliveredLoads: delivered.length,
-    grossVolume: Number(delivered.reduce((s, l) => s + l.baseRate, 0).toFixed(2)),
-    totalDriverPayouts: Number(delivered.reduce((s, l) => s + l.driverPayout, 0).toFixed(2)),
-  };
+    const summary = {
+      month,
+      totalLoads: loads.length,
+      deliveredLoads: delivered.length,
+      grossVolume: Number(delivered.reduce((s, l) => s + l.baseRate, 0).toFixed(2)),
+      totalDriverPayouts: Number(delivered.reduce((s, l) => s + l.driverPayout, 0).toFixed(2)),
+    };
 
-  if (req.user.role === "SUPER_ADMIN") {
-    summary.platformMarginEarned = Number(delivered.reduce((s, l) => s + l.marginAmount, 0).toFixed(2));
-    summary.platformFlatFeesEarned = Number((delivered.length * 5).toFixed(2));
-    summary.netPlatformRevenue = Number((summary.platformMarginEarned + summary.platformFlatFeesEarned).toFixed(2));
+    if (req.user.role === "SUPER_ADMIN") {
+      summary.platformMarginEarned = Number(delivered.reduce((s, l) => s + l.marginAmount, 0).toFixed(2));
+      summary.platformFlatFeesEarned = Number((delivered.length * 5).toFixed(2));
+      summary.netPlatformRevenue = Number((summary.platformMarginEarned + summary.platformFlatFeesEarned).toFixed(2));
+    }
+
+    res.json(summary);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch ledger" });
   }
-
-  res.json(summary);
 });
 
 // 15. Super Admin Worker & Audit Control
 router.post("/admin/workers", requireAuth, allowRoles("SUPER_ADMIN"), async (req, res) => {
-  const { email, password, fullName } = req.body;
-  const passwordHash = await bcrypt.hash(password, 12);
-  const worker = await prisma.user.create({
-    data: {
-      email: email.toLowerCase().trim(),
-      passwordHash,
-      fullName: fullName.trim(),
-      role: "WORKER",
-      isVerified: true,
-      verificationStatus: "VERIFIED",
-      verifiedAt: new Date(),
-      createdById: req.user.id,
-    },
-    select: { id: true, email: true, fullName: true, role: true, isActive: true, isVerified: true },
-  });
-  await logAudit(req.user.id, "CREATE_WORKER", "USER", worker.id, worker.email);
-  res.status(201).json(worker);
+  try {
+    const { email, password, fullName } = req.body;
+    const passwordHash = await bcrypt.hash(password, 12);
+    const worker = await prisma.user.create({
+      data: {
+        email: email.toLowerCase().trim(),
+        passwordHash,
+        fullName: fullName.trim(),
+        role: "WORKER",
+        isVerified: true,
+        verificationStatus: "VERIFIED",
+        verifiedAt: new Date(),
+        createdById: req.user.id,
+      },
+      select: { id: true, email: true, fullName: true, role: true, isActive: true, isVerified: true },
+    });
+    await logAudit(req.user.id, "CREATE_WORKER", "USER", worker.id, worker.email);
+    res.status(201).json(worker);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to create worker" });
+  }
 });
 
 router.patch("/admin/workers/:id/status", requireAuth, allowRoles("SUPER_ADMIN"), async (req, res) => {
-  const worker = await prisma.user.update({
-    where: { id: req.params.id },
-    data: { isActive: Boolean(req.body.isActive) },
-    select: { id: true, email: true, fullName: true, isActive: true },
-  });
-  await logAudit(req.user.id, req.body.isActive ? "ENABLE_WORKER" : "DISABLE_WORKER", "USER", worker.id);
-  res.json(worker);
+  try {
+    const worker = await prisma.user.update({
+      where: { id: req.params.id },
+      data: { isActive: Boolean(req.body.isActive) },
+      select: { id: true, email: true, fullName: true, isActive: true },
+    });
+    await logAudit(req.user.id, req.body.isActive ? "ENABLE_WORKER" : "DISABLE_WORKER", "USER", worker.id);
+    res.json(worker);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update worker status" });
+  }
 });
 
 router.get("/admin/audit-logs", requireAuth, allowRoles("SUPER_ADMIN"), async (_req, res) => {
-  const logs = await prisma.auditLog.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    include: { actor: { select: { fullName: true, role: true } } },
-  });
-  res.json(logs);
+  try {
+    const logs = await prisma.auditLog.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: { actor: { select: { fullName: true, role: true } } },
+    });
+    res.json(logs);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch audit logs" });
+  }
 });
 
 module.exports = router;
