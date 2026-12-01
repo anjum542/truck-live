@@ -76,21 +76,34 @@ function calculatePricing({ role, distanceValue, weightValue, truckType, distanc
     DRY_VAN: 2.35,
     REEFER: 2.75,
     FLATBED: 2.65,
-    LARGE: 3.10,
+    LARGE: 3.1,
   };
   const baseUnitRate = perMileMap[truckType] || 2.25;
   const effectiveUnitRate = distanceUnit === "km" ? baseUnitRate * 0.62 : baseUnitRate;
   const weightThreshold = distanceUnit === "km" ? 2250 : 5000;
-  const weightFactor = Math.max(0, (weightValue - weightThreshold) / 1000) * 0.08;
+  const weightFactor = Math.max(0, (Number(weightValue || 0) - weightThreshold) / 1000) * 0.08;
   const borderSurcharge = isCrossBorder ? 45.0 : 0;
 
-  const baseRate = Number((distanceValue * (effectiveUnitRate + weightFactor) + borderSurcharge).toFixed(2));
+  const dist = Number(distanceValue || 0);
+  const baseRate = Number((dist * (effectiveUnitRate + weightFactor) + borderSurcharge).toFixed(2));
+
+  // Mutually exclusive platform profit: 5% for BROKER, 10% for DIRECT_SHIPPER (added on top of baseRate)
   const marginPercent = role === "BROKER" ? 5 : 10;
   const marginAmount = Number(((baseRate * marginPercent) / 100).toFixed(2));
-  const platformFee = 5.0;
-  const driverPayout = Number(Math.max(0, baseRate - marginAmount - platformFee).toFixed(2));
+  const rateWithProfit = Number((baseRate + marginAmount).toFixed(2));
 
-  return { baseRate, marginPercent, marginAmount, platformFee, driverPayout };
+  // $5 flat order fee collected from Driver / Truck Owner per order
+  const platformFee = 5.0;
+  const driverPayout = Number(Math.max(0, baseRate - platformFee).toFixed(2));
+
+  return {
+    baseRate,
+    marginPercent,
+    marginAmount,
+    rateWithProfit,
+    platformFee,
+    driverPayout,
+  };
 }
 
 async function postStageAlert(loadId, actorId, stageText) {
@@ -179,6 +192,77 @@ async function requireVerifiedUser(req, res, next) {
     });
   }
   next();
+}
+
+function shapeLoadForRole(load, role) {
+  const tracking =
+    load.driver && load.driver.locationShared
+      ? { shared: true, lat: load.driver.lastLat, lng: load.driver.lastLng, updatedAt: load.driver.lastLocAt }
+      : { shared: false, lat: null, lng: null, updatedAt: null };
+
+  const marginAmount =
+    load.marginAmount !== undefined && load.marginAmount !== null
+      ? Number(load.marginAmount)
+      : Number(((Number(load.baseRate || 0) * Number(load.marginPercent || 0)) / 100).toFixed(2));
+  const rateWithProfit = Number((Number(load.baseRate || 0) + marginAmount).toFixed(2));
+  const orderFee = Number(load.platformFee ?? 5);
+  const driverPayout =
+    load.driverPayout !== undefined && load.driverPayout !== null
+      ? Number(load.driverPayout)
+      : Number(Math.max(0, Number(load.baseRate || 0) - orderFee).toFixed(2));
+
+  const item = {
+    id: load.id,
+    title: load.title,
+    cargoType: load.cargoType,
+    truckType: load.truckType,
+    region: load.region,
+    currency: load.currency,
+    distanceUnit: load.distanceUnit,
+    weightUnit: load.weightUnit,
+    weightValue: load.weightValue,
+    distanceValue: load.distanceValue,
+    originCountry: load.originCountry,
+    destinationCountry: load.destinationCountry,
+    isCrossBorder: load.isCrossBorder,
+    borderPoint: load.borderPoint,
+    customsStatus: load.customsStatus,
+    pickupLocation: load.pickupLocation,
+    deliveryLocation: load.deliveryLocation,
+    scheduledDate: load.scheduledDate,
+    isReturnLoad: load.isReturnLoad,
+    status: load.status,
+    paymentStatus: load.paymentStatus,
+    baseRate: load.baseRate,
+    driverName: load.driver ? load.driver.fullName : null,
+    tracking,
+    invoice: load.invoice,
+  };
+
+  if (role === "DRIVER" || role === "TRUCK_OWNER") {
+    item.totalFare = Number(load.baseRate || 0);
+    item.driverOrderFee = orderFee;
+    item.estimatedPayout = driverPayout;
+  } else if (role === "BROKER") {
+    item.platformProfitPercent = 5;
+    item.brokerProfitAmount = marginAmount;
+    item.rateWithPlatformProfit = rateWithProfit;
+  } else if (role === "DIRECT_SHIPPER") {
+    item.platformProfitPercent = 10;
+    item.shipperProfitAmount = marginAmount;
+    item.rateWithPlatformProfit = rateWithProfit;
+  } else if (role === "SUPER_ADMIN") {
+    item.adminFinance = {
+      shipperId: load.shipperId,
+      marginPercent: load.marginPercent,
+      marginAmount,
+      rateWithProfit,
+      platformFee: orderFee,
+      driverPayout,
+    };
+  }
+
+  return item;
 }
 
 // 1. Register (with optional document upload & auto-verification)
@@ -406,7 +490,11 @@ router.post("/loads", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), requi
         scheduledDate: new Date(scheduledDate || Date.now()),
         isReturnLoad: Boolean(isReturnLoad),
         shipperId: req.user.id,
-        ...pricing,
+        baseRate: pricing.baseRate,
+        marginPercent: pricing.marginPercent,
+        marginAmount: pricing.marginAmount,
+        platformFee: pricing.platformFee,
+        driverPayout: pricing.driverPayout,
       },
     });
 
@@ -418,6 +506,9 @@ router.post("/loads", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), requi
       isCrossBorder: load.isCrossBorder,
       status: load.status,
       baseRate: load.baseRate,
+      rateWithProfit: pricing.rateWithProfit,
+      marginPercent: pricing.marginPercent,
+      marginAmount: pricing.marginAmount,
     });
   } catch (err) {
     res.status(400).json({ error: "Could not create load" });
@@ -456,56 +547,7 @@ router.get("/loads", requireAuth, async (req, res) => {
       },
     });
 
-    const sanitized = loads.map((l) => {
-      const tracking =
-        l.driver && l.driver.locationShared
-          ? { shared: true, lat: l.driver.lastLat, lng: l.driver.lastLng, updatedAt: l.driver.lastLocAt }
-          : { shared: false, lat: null, lng: null, updatedAt: null };
-
-      const item = {
-        id: l.id,
-        title: l.title,
-        cargoType: l.cargoType,
-        truckType: l.truckType,
-        region: l.region,
-        currency: l.currency,
-        distanceUnit: l.distanceUnit,
-        weightUnit: l.weightUnit,
-        weightValue: l.weightValue,
-        distanceValue: l.distanceValue,
-        originCountry: l.originCountry,
-        destinationCountry: l.destinationCountry,
-        isCrossBorder: l.isCrossBorder,
-        borderPoint: l.borderPoint,
-        customsStatus: l.customsStatus,
-        pickupLocation: l.pickupLocation,
-        deliveryLocation: l.deliveryLocation,
-        scheduledDate: l.scheduledDate,
-        isReturnLoad: l.isReturnLoad,
-        status: l.status,
-        paymentStatus: l.paymentStatus,
-        baseRate: l.baseRate,
-        driverName: l.driver ? l.driver.fullName : null,
-        tracking,
-        invoice: l.invoice,
-      };
-
-      if (req.user.role === "DRIVER" || req.user.role === "TRUCK_OWNER") {
-        item.estimatedPayout = l.driverPayout;
-      }
-      if (req.user.role === "SUPER_ADMIN") {
-        item.adminFinance = {
-          shipperId: l.shipperId,
-          marginPercent: l.marginPercent,
-          marginAmount: l.marginAmount,
-          platformFee: l.platformFee,
-          driverPayout: l.driverPayout,
-        };
-      }
-      return item;
-    });
-
-    res.json(sanitized);
+    res.json(loads.map((l) => shapeLoadForRole(l, req.user.role)));
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch loads" });
   }
@@ -536,53 +578,7 @@ router.get("/loads/:id", requireAuth, async (req, res) => {
       return res.status(403).json({ error: "Forbidden for this load" });
     }
 
-    const tracking =
-      load.driver && load.driver.locationShared
-        ? { shared: true, lat: load.driver.lastLat, lng: load.driver.lastLng, updatedAt: load.driver.lastLocAt }
-        : { shared: false, lat: null, lng: null, updatedAt: null };
-
-    const result = {
-      id: load.id,
-      title: load.title,
-      cargoType: load.cargoType,
-      truckType: load.truckType,
-      region: load.region,
-      currency: load.currency,
-      distanceUnit: load.distanceUnit,
-      weightUnit: load.weightUnit,
-      weightValue: load.weightValue,
-      distanceValue: load.distanceValue,
-      originCountry: load.originCountry,
-      destinationCountry: load.destinationCountry,
-      isCrossBorder: load.isCrossBorder,
-      borderPoint: load.borderPoint,
-      customsStatus: load.customsStatus,
-      pickupLocation: load.pickupLocation,
-      deliveryLocation: load.deliveryLocation,
-      scheduledDate: load.scheduledDate,
-      isReturnLoad: load.isReturnLoad,
-      status: load.status,
-      paymentStatus: load.paymentStatus,
-      baseRate: load.baseRate,
-      driverName: load.driver ? load.driver.fullName : null,
-      tracking,
-      invoice: load.invoice,
-    };
-
-    if (req.user.role === "DRIVER" || req.user.role === "TRUCK_OWNER") {
-      result.estimatedPayout = load.driverPayout;
-    }
-    if (req.user.role === "SUPER_ADMIN") {
-      result.adminFinance = {
-        shipperId: load.shipperId,
-        marginPercent: load.marginPercent,
-        marginAmount: load.marginAmount,
-        platformFee: load.platformFee,
-        driverPayout: load.driverPayout,
-      };
-    }
-
-    res.json({ data: result });
+    res.json({ data: shapeLoadForRole(load, req.user.role) });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch load" });
   }
@@ -721,16 +717,25 @@ router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
     const updated = await prisma.load.update({ where: { id: load.id }, data });
 
     if (nextStatus === "DELIVERED") {
+      const marginAmount = Number(
+        load.marginAmount ?? ((Number(load.baseRate || 0) * Number(load.marginPercent || 0)) / 100).toFixed(2)
+      );
+      const invoiceTotalWithProfit = Number((Number(load.baseRate || 0) + marginAmount).toFixed(2));
+      const fee = Number(load.platformFee ?? 5);
+
       await prisma.invoice.upsert({
         where: { loadId: load.id },
-        update: {},
+        update: {
+          totalAmount: invoiceTotalWithProfit,
+          platformFee: fee,
+        },
         create: {
           invoiceNumber: updated.invoiceNumber,
           loadId: load.id,
           issuedToId: load.shipperId,
           currency: load.currency,
-          totalAmount: load.baseRate,
-          platformFee: load.platformFee,
+          totalAmount: invoiceTotalWithProfit,
+          platformFee: fee,
         },
       });
       await postStageAlert(
@@ -831,19 +836,35 @@ router.get("/ledger/monthly", requireAuth, async (req, res) => {
 
     const loads = await prisma.load.findMany({ where });
     const delivered = loads.filter((l) => l.status === "DELIVERED");
+    const marginSum = Number(
+      delivered
+        .reduce(
+          (s, l) =>
+            s +
+            Number(
+              l.marginAmount ?? ((Number(l.baseRate || 0) * Number(l.marginPercent || 0)) / 100)
+            ),
+          0
+        )
+        .toFixed(2)
+    );
+    const flatFeesSum = Number((delivered.length * 5).toFixed(2));
+    const driverPayoutsSum = Number(
+      delivered.reduce((s, l) => s + Number(l.driverPayout ?? l.baseRate ?? 0), 0).toFixed(2)
+    );
 
     const summary = {
       month,
       totalLoads: loads.length,
       deliveredLoads: delivered.length,
-      grossVolume: Number(delivered.reduce((s, l) => s + l.baseRate, 0).toFixed(2)),
-      totalDriverPayouts: Number(delivered.reduce((s, l) => s + l.driverPayout, 0).toFixed(2)),
+      grossVolume: Number(delivered.reduce((s, l) => s + Number(l.baseRate || 0), 0).toFixed(2)),
+      totalDriverPayouts: driverPayoutsSum,
+      platformMarginEarned: marginSum,
+      platformFlatFeesEarned: flatFeesSum,
     };
 
     if (req.user.role === "SUPER_ADMIN") {
-      summary.platformMarginEarned = Number(delivered.reduce((s, l) => s + l.marginAmount, 0).toFixed(2));
-      summary.platformFlatFeesEarned = Number((delivered.length * 5).toFixed(2));
-      summary.netPlatformRevenue = Number((summary.platformMarginEarned + summary.platformFlatFeesEarned).toFixed(2));
+      summary.netPlatformRevenue = Number((marginSum + flatFeesSum).toFixed(2));
     }
 
     res.json(summary);
