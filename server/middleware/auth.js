@@ -1,13 +1,13 @@
 const jwt = require("jsonwebtoken");
 const { PrismaClient } = require("@prisma/client");
-const prisma = new PrismaClient();
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const prisma = new PrismaClient();
+const JWT_SECRET = process.env.JWT_SECRET || "truck-live-dev-secret-change-in-prod";
 
 async function requireAuth(req, res, next) {
   try {
     const authHeader = req.headers.authorization || "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
     if (!token) {
       return res.status(401).json({ error: "Authentication required" });
     }
@@ -20,6 +20,7 @@ async function requireAuth(req, res, next) {
         email: true,
         fullName: true,
         role: true,
+        region: true,
         isActive: true,
         locationShared: true,
       },
