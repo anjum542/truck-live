@@ -123,6 +123,11 @@
       margin-top: 10px;
       color: #e2e8f0;
     }
+    .role-note {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #fb923c;
+    }
   </style>
 </head>
 <body>
@@ -140,8 +145,8 @@
       <div class="hero-tag">Direct Shipper &amp; Broker to Driver Marketplace</div>
       <h3>Sign In or Create Account</h3>
       <div class="grid">
-        <input id="auth-email" type="email" placeholder="Email" />
-        <input id="auth-password" type="password" placeholder="Password (min 8 chars)" />
+        <input id="auth-email" type="email" placeholder="Email" autocomplete="email" />
+        <input id="auth-password" type="password" placeholder="Password (min 8 chars)" autocomplete="current-password" />
         <input id="auth-name" type="text" placeholder="Full Name" />
         <select id="auth-role">
           <option value="DIRECT_SHIPPER">Direct Shipper</option>
@@ -159,8 +164,8 @@
         </select>
       </div>
       <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
-        <button onclick="login()">Sign In</button>
-        <button class="secondary" onclick="registerUser()">Join TruckGo</button>
+        <button type="button" onclick="login()">Sign In</button>
+        <button type="button" class="secondary" onclick="registerUser()">Join TruckGo</button>
       </div>
     </div>
 
@@ -173,9 +178,9 @@
           <span id="active-user-name" style="margin-left:8px; font-weight:bold;"></span>
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-          <button id="loc-toggle-btn" class="hidden" onclick="toggleLocation()">Location: ON</button>
+          <button id="loc-toggle-btn" type="button" class="hidden" onclick="toggleLocation()">Location: ON</button>
           <input id="ledger-month" type="month" onchange="loadMonthlyLedger()" />
-          <button class="danger" onclick="logout()">Sign Out</button>
+          <button type="button" class="danger" onclick="logout()">Sign Out</button>
         </div>
       </div>
 
@@ -183,6 +188,7 @@
       <div class="card">
         <h3>Monthly Ledger &amp; Digital Invoices</h3>
         <div id="ledger-output" class="grid"></div>
+        <div id="role-pricing-note" class="role-note"></div>
       </div>
 
       <!-- Post Load -->
@@ -234,13 +240,13 @@
           </label>
         </div>
         <div style="margin-top:12px;">
-          <button onclick="createLoad()">Post a Load</button>
+          <button type="button" onclick="createLoad()">Post a Load</button>
         </div>
       </div>
 
       <!-- Filters -->
       <div class="card" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-        <select id="filter-region" onchange="loadAll()">
+        <select id="filter-region" onchange="loadLoads()">
           <option value="">All Regions</option>
           <option value="NA_USA_CAN">USA &amp; Canada</option>
           <option value="EUROPE_UK_NO">Europe, UK &amp; Norway</option>
@@ -249,7 +255,7 @@
           <option value="CHINA">China</option>
           <option value="RUSSIA">Russia</option>
         </select>
-        <select id="filter-truck" onchange="loadAll()">
+        <select id="filter-truck" onchange="loadLoads()">
           <option value="">All Truck Categories</option>
           <option value="DRY_VAN">Dry Van</option>
           <option value="REEFER">Reefer</option>
@@ -258,12 +264,12 @@
           <option value="LARGE">Heavy</option>
         </select>
         <label style="display:flex; align-items:center; gap:6px;">
-          <input id="filter-cross" type="checkbox" onchange="loadAll()" /> Cross-Border Only
+          <input id="filter-cross" type="checkbox" onchange="loadLoads()" /> Cross-Border Only
         </label>
         <label style="display:flex; align-items:center; gap:6px;">
-          <input id="filter-return" type="checkbox" onchange="loadAll()" /> Return Loads Only
+          <input id="filter-return" type="checkbox" onchange="loadLoads()" /> Return Loads Only
         </label>
-        <button class="secondary" onclick="loadAll()">Find Loads</button>
+        <button type="button" class="secondary" onclick="loadLoads()">Find Loads</button>
       </div>
 
       <!-- Loads & Route Map -->
@@ -279,7 +285,7 @@
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <input id="chat-input" placeholder="Message or border update..." style="flex:1; min-width:200px;" />
           <input id="chat-file" type="file" accept=".pdf,.jpg,.jpeg,.png" />
-          <button onclick="sendMessage()">Send</button>
+          <button type="button" onclick="sendMessage()">Send</button>
         </div>
       </div>
 
@@ -290,7 +296,7 @@
           <input id="w-name" placeholder="Worker Full Name" />
           <input id="w-email" type="email" placeholder="Worker Email" />
           <input id="w-pass" type="password" placeholder="Worker Password" />
-          <button onclick="createWorker()">Create Limited Worker</button>
+          <button type="button" onclick="createWorker()">Create Limited Worker</button>
         </div>
         <div id="audit-logs-box" style="margin-top:14px; font-size:13px;"></div>
       </div>
