@@ -43,6 +43,25 @@ const REGION_DEFAULTS = {
   RUSSIA: { currency: "RUB", distanceUnit: "km", weightUnit: "kg" },
 };
 
+const ROLE_REQUIRED_DOCS = {
+  DIRECT_SHIPPER: ["BUSINESS_REGISTRATION"],
+  BROKER: ["BUSINESS_REGISTRATION", "COMPANY_TAX_ID"],
+  DRIVER: ["DRIVERS_LICENSE"],
+  TRUCK_OWNER: ["VEHICLE_REGISTRATION", "INSURANCE_CERTIFICATE"],
+  WORKER: ["WORK_PERMIT_ID"],
+};
+
+const VALID_DOC_TYPES = [
+  "DRIVERS_LICENSE",
+  "COMMERCIAL_LICENSE_CDL",
+  "VEHICLE_REGISTRATION",
+  "INSURANCE_CERTIFICATE",
+  "BUSINESS_REGISTRATION",
+  "COMPANY_TAX_ID",
+  "WORK_PERMIT_ID",
+  "OTHER",
+];
+
 function calculatePricing({ role, distanceValue, weightValue, truckType, distanceUnit, isCrossBorder }) {
   const perMileMap = {
     BOX: 1.85,
@@ -78,12 +97,89 @@ async function logAudit(actorId, action, targetType, targetId, details = "") {
   });
 }
 
-// 1. Register
-router.post("/auth/register", async (req, res) => {
+async function autoVerifyUserDocuments(userId, actorId = null) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { documents: true },
+  });
+  if (!user) return null;
+
+  const requiredDocs = ROLE_REQUIRED_DOCS[user.role] || [];
+  const docNumberRegex = /^[A-Za-z0-9\-/]{4,35}$/;
+
+  for (const doc of user.documents) {
+    const isAllowedType = VALID_DOC_TYPES.includes(doc.docType);
+    const hasValidNumber = !doc.documentNumber || docNumberRegex.test(doc.documentNumber.trim());
+
+    if (doc.status !== "VERIFIED" && isAllowedType && hasValidNumber && doc.fileUrl) {
+      await prisma.userDocument.update({
+        where: { id: doc.id },
+        data: {
+          status: "VERIFIED",
+          reviewNote: "Auto-verified automatically",
+          reviewedById: actorId || user.id,
+          reviewedAt: new Date(),
+        },
+      });
+    }
+  }
+
+  const refreshedDocs = await prisma.userDocument.findMany({ where: { userId } });
+  const allRequiredVerified =
+    requiredDocs.length > 0 &&
+    requiredDocs.every((reqType) =>
+      refreshedDocs.some((d) => d.docType === reqType && d.status === "VERIFIED")
+    );
+
+  const nextStatus = allRequiredVerified
+    ? "VERIFIED"
+    : refreshedDocs.length > 0
+      ? "PENDING"
+      : "UNVERIFIED";
+
+  return prisma.user.update({
+    where: { id: userId },
+    data: {
+      verificationStatus: nextStatus,
+      isVerified: allRequiredVerified,
+      verifiedAt: allRequiredVerified ? user.verifiedAt || new Date() : null,
+      rejectionReason: null,
+    },
+    select: {
+      id: true,
+      role: true,
+      isVerified: true,
+      verificationStatus: true,
+      verifiedAt: true,
+    },
+  });
+}
+
+async function requireVerifiedUser(req, res, next) {
+  if (req.user.role === "SUPER_ADMIN") return next();
+
+  const dbUser = await prisma.user.findUnique({
+    where: { id: req.user.id },
+    select: { isVerified: true, verificationStatus: true, role: true },
+  });
+
+  if (!dbUser || !dbUser.isVerified) {
+    return res.status(403).json({
+      error: "Account verification required before performing this action",
+      verificationStatus: dbUser?.verificationStatus || "UNVERIFIED",
+      requiredDocuments: ROLE_REQUIRED_DOCS[dbUser?.role] || [],
+    });
+  }
+  next();
+}
+
+// 1. Register (with optional document upload & auto-verification)
+router.post("/auth/register", upload.single("document"), async (req, res) => {
   try {
-    const { email, password, fullName, role, region } = req.body;
+    const { email, password, fullName, role, region, docType, documentNumber } = req.body;
     const publicRoles = ["DIRECT_SHIPPER", "BROKER", "DRIVER", "TRUCK_OWNER"];
     const validRegions = Object.keys(REGION_DEFAULTS);
+
     if (!email || !password || !fullName || !publicRoles.includes(role)) {
       return res.status(400).json({ error: "Invalid registration details" });
     }
@@ -91,31 +187,126 @@ router.post("/auth/register", async (req, res) => {
       return res.status(400).json({ error: "Password must be at least 8 characters" });
     }
 
-    const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existing) return res.status(409).json({ error: "Email already registered" });
 
     const passwordHash = await bcrypt.hash(password, 12);
     const chosenRegion = validRegions.includes(region) ? region : "NA_USA_CAN";
 
-    const user = await prisma.user.create({
+    const createdUser = await prisma.user.create({
       data: {
-        email: email.toLowerCase().trim(),
+        email: normalizedEmail,
         passwordHash,
-        fullName: fullName.trim(),
+        fullName: String(fullName).trim(),
         role,
         region: chosenRegion,
       },
-      select: { id: true, email: true, fullName: true, role: true, region: true },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        region: true,
+        isVerified: true,
+        verificationStatus: true,
+      },
     });
 
-    const token = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET, { expiresIn: "12h" });
-    res.status(201).json({ token, user });
+    if (req.file) {
+      const chosenDocType = VALID_DOC_TYPES.includes(docType)
+        ? docType
+        : ROLE_REQUIRED_DOCS[role]?.[0] || "OTHER";
+
+      const doc = await prisma.userDocument.create({
+        data: {
+          userId: createdUser.id,
+          roleAtUpload: role,
+          docType: chosenDocType,
+          documentNumber: documentNumber ? String(documentNumber).trim() : null,
+          fileUrl: `/uploads/${req.file.filename}`,
+          fileName: req.file.originalname,
+          status: "PENDING",
+        },
+      });
+      await logAudit(createdUser.id, "UPLOAD_VERIFICATION_DOC", "DOCUMENT", doc.id, chosenDocType);
+    }
+
+    const verification = await autoVerifyUserDocuments(createdUser.id, createdUser.id);
+    const token = jwt.sign({ userId: createdUser.id, role: createdUser.role }, JWT_SECRET, { expiresIn: "12h" });
+
+    res.status(201).json({
+      token,
+      user: {
+        ...createdUser,
+        isVerified: verification?.isVerified ?? false,
+        verificationStatus: verification?.verificationStatus ?? "UNVERIFIED",
+      },
+      requiredDocuments: ROLE_REQUIRED_DOCS[role] || [],
+    });
   } catch (err) {
-    res.status(500).json({ error: "Registration failed" });
+    res.status(500).json({ error: err.message || "Registration failed" });
   }
 });
 
-// 2. Login
+// 2. Upload verification document & auto-verify
+router.post("/verification/documents", requireAuth, upload.single("document"), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: "Document file (PDF, JPG, PNG) is required" });
+    }
+
+    const chosenDocType = VALID_DOC_TYPES.includes(req.body.docType)
+      ? req.body.docType
+      : ROLE_REQUIRED_DOCS[req.user.role]?.[0] || "OTHER";
+
+    const doc = await prisma.userDocument.create({
+      data: {
+        userId: req.user.id,
+        roleAtUpload: req.user.role,
+        docType: chosenDocType,
+        documentNumber: req.body.documentNumber ? String(req.body.documentNumber).trim() : null,
+        fileUrl: `/uploads/${req.file.filename}`,
+        fileName: req.file.originalname,
+        status: "PENDING",
+      },
+    });
+
+    const verification = await autoVerifyUserDocuments(req.user.id, req.user.id);
+    await logAudit(req.user.id, "AUTO_VERIFY_DOC", "DOCUMENT", doc.id, chosenDocType);
+
+    res.status(201).json({ document: doc, verification });
+  } catch (err) {
+    res.status(400).json({ error: err.message || "Could not upload document" });
+  }
+});
+
+// 3. Check verification status & required documents
+router.get("/verification/my-status", requireAuth, async (req, res) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: {
+        id: true,
+        role: true,
+        isVerified: true,
+        verificationStatus: true,
+        rejectionReason: true,
+        verifiedAt: true,
+        documents: { orderBy: { createdAt: "desc" } },
+      },
+    });
+
+    res.json({
+      ...user,
+      requiredDocuments: ROLE_REQUIRED_DOCS[user.role] || [],
+    });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch verification status" });
+  }
+});
+
+// 4. Login
 router.post("/auth/login", async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -138,6 +329,8 @@ router.post("/auth/login", async (req, res) => {
         fullName: user.fullName,
         role: user.role,
         region: user.region,
+        isVerified: user.isVerified,
+        verificationStatus: user.verificationStatus,
         locationShared: user.locationShared,
       },
     });
@@ -146,8 +339,8 @@ router.post("/auth/login", async (req, res) => {
   }
 });
 
-// 3. Create Load
-router.post("/loads", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async (req, res) => {
+// 5. Create Load
+router.post("/loads", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), requireVerifiedUser, async (req, res) => {
   try {
     const {
       title,
@@ -223,7 +416,7 @@ router.post("/loads", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async
   }
 });
 
-// 4. List Loads
+// 6. List Loads
 router.get("/loads", requireAuth, async (req, res) => {
   try {
     const { truckType, region, isCrossBorder, isReturnLoad, mine } = req.query;
@@ -310,7 +503,7 @@ router.get("/loads", requireAuth, async (req, res) => {
   }
 });
 
-// 5. Customs Status
+// 7. Customs Status
 router.post("/loads/:id/customs", requireAuth, async (req, res) => {
   const load = await prisma.load.findUnique({ where: { id: req.params.id } });
   if (!load || !load.isCrossBorder) return res.status(400).json({ error: "Not a cross-border load" });
@@ -336,7 +529,7 @@ router.post("/loads/:id/customs", requireAuth, async (req, res) => {
   res.json({ id: updated.id, customsStatus: updated.customsStatus });
 });
 
-// 6. Edit Load
+// 8. Edit Load
 router.patch("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async (req, res) => {
   const load = await prisma.load.findUnique({ where: { id: req.params.id } });
   if (!load) return res.status(404).json({ error: "Load not found" });
@@ -356,7 +549,7 @@ router.patch("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), 
   res.json(updated);
 });
 
-// 7. Delete Load
+// 9. Delete Load
 router.delete("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async (req, res) => {
   const load = await prisma.load.findUnique({ where: { id: req.params.id } });
   if (!load) return res.status(404).json({ error: "Load not found" });
@@ -369,8 +562,8 @@ router.delete("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"),
   res.json({ deleted: true, id: load.id });
 });
 
-// 8. Accept Load
-router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"), async (req, res) => {
+// 10. Accept Load
+router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"), requireVerifiedUser, async (req, res) => {
   const load = await prisma.load.findUnique({ where: { id: req.params.id } });
   if (!load) return res.status(404).json({ error: "Load not found" });
   if (load.status !== "AVAILABLE") return res.status(409).json({ error: "Load no longer available" });
@@ -391,7 +584,7 @@ router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
   res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
 });
 
-// 9. Progress Status
+// 11. Progress Status
 router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER", "WORKER"), async (req, res) => {
   const { nextStatus } = req.body;
   const allowedFlow = {
@@ -447,7 +640,7 @@ router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
   res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
 });
 
-// 10. Location Toggle
+// 12. Location Toggle
 router.post("/location/toggle", requireAuth, allowRoles("DRIVER"), async (req, res) => {
   const { locationShared, lat, lng } = req.body;
   const updated = await prisma.user.update({
@@ -463,7 +656,7 @@ router.post("/location/toggle", requireAuth, allowRoles("DRIVER"), async (req, r
   res.json(updated);
 });
 
-// 11. Messages & Documents
+// 13. Messages & Documents
 router.get("/loads/:id/messages", requireAuth, async (req, res) => {
   const load = await prisma.load.findUnique({ where: { id: req.params.id } });
   if (!load) return res.status(404).json({ error: "Load not found" });
@@ -506,7 +699,7 @@ router.post("/loads/:id/messages", requireAuth, upload.single("file"), async (re
   }
 });
 
-// 12. Monthly Ledger
+// 14. Monthly Ledger
 router.get("/ledger/monthly", requireAuth, async (req, res) => {
   const month = req.query.month || new Date().toISOString().slice(0, 7);
   const start = new Date(`${month}-01T00:00:00.000Z`);
@@ -538,7 +731,7 @@ router.get("/ledger/monthly", requireAuth, async (req, res) => {
   res.json(summary);
 });
 
-// 13. Super Admin Worker & Audit Control
+// 15. Super Admin Worker & Audit Control
 router.post("/admin/workers", requireAuth, allowRoles("SUPER_ADMIN"), async (req, res) => {
   const { email, password, fullName } = req.body;
   const passwordHash = await bcrypt.hash(password, 12);
@@ -548,9 +741,12 @@ router.post("/admin/workers", requireAuth, allowRoles("SUPER_ADMIN"), async (req
       passwordHash,
       fullName: fullName.trim(),
       role: "WORKER",
+      isVerified: true,
+      verificationStatus: "VERIFIED",
+      verifiedAt: new Date(),
       createdById: req.user.id,
     },
-    select: { id: true, email: true, fullName: true, role: true, isActive: true },
+    select: { id: true, email: true, fullName: true, role: true, isActive: true, isVerified: true },
   });
   await logAudit(req.user.id, "CREATE_WORKER", "USER", worker.id, worker.email);
   res.status(201).json(worker);
