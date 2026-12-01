@@ -137,6 +137,7 @@ model Load {
   baseRate           Float
   marginPercent      Float
   marginAmount       Float
+  rateWithProfit     Float?
   platformFee        Float         @default(5.0)
   driverPayout       Float
   invoiceNumber      String?       @unique
