@@ -16,6 +16,24 @@ enum UserRole {
   SUPER_ADMIN
 }
 
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum DocumentType {
+  DRIVERS_LICENSE
+  COMMERCIAL_LICENSE_CDL
+  VEHICLE_REGISTRATION
+  INSURANCE_CERTIFICATE
+  BUSINESS_REGISTRATION
+  COMPANY_TAX_ID
+  WORK_PERMIT_ID
+  OTHER
+}
+
 enum LoadStatus {
   AVAILABLE
   ACCEPTED
@@ -41,28 +59,49 @@ enum MarketRegion {
 }
 
 model User {
-  id             String       @id @default(cuid())
-  email          String       @unique
-  passwordHash   String
-  fullName       String
-  role           UserRole
-  region         MarketRegion @default(NA_USA_CAN)
-  isActive       Boolean      @default(true)
-  isVerified     Boolean      @default(false)
-  createdById    String?
-  locationShared Boolean      @default(true)
-  lastLat        Float?
-  lastLng        Float?
-  lastLocAt      DateTime?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  id                 String             @id @default(cuid())
+  email              String             @unique
+  passwordHash       String
+  fullName           String
+  role               UserRole
+  region             MarketRegion       @default(NA_USA_CAN)
+  isActive           Boolean            @default(true)
+  isVerified         Boolean            @default(false)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  rejectionReason    String?
+  verifiedAt         DateTime?
+  createdById        String?
+  locationShared     Boolean            @default(true)
+  lastLat            Float?
+  lastLng            Float?
+  lastLocAt          DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 
-  shipperLoads   Load[]        @relation("ShipperLoads")
-  driverLoads    Load[]        @relation("DriverLoads")
-  ownerLoads     Load[]        @relation("OwnerLoads")
-  messages       LoadMessage[]
-  auditLogs      AuditLog[]    @relation("ActorLogs")
-  invoices       Invoice[]
+  shipperLoads       Load[]             @relation("ShipperLoads")
+  driverLoads        Load[]             @relation("DriverLoads")
+  ownerLoads         Load[]             @relation("OwnerLoads")
+  messages           LoadMessage[]
+  auditLogs          AuditLog[]         @relation("ActorLogs")
+  invoices           Invoice[]
+  documents          UserDocument[]
+}
+
+model UserDocument {
+  id             String             @id @default(cuid())
+  userId         String
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleAtUpload   UserRole
+  docType        DocumentType
+  documentNumber String?
+  fileUrl        String
+  fileName       String
+  status         VerificationStatus @default(PENDING)
+  reviewNote     String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 }
 
 model Load {
