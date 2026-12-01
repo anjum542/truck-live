@@ -2,10 +2,11 @@
   "name": "truckgo-global-freight",
   "version": "1.0.0",
   "description": "Global multi-region freight marketplace",
-  "main": "server/index.js",
+  "main": "index.js",
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node server/index.js"
+    "start": "node index.js",
+    "dev": "node index.js",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
