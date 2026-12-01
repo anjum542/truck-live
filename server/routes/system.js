@@ -1,0 +1,578 @@
+const express = require("express");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const multer = require("multer");
+const path = require("path");
+const fs = require("fs");
+const { PrismaClient } = require("@prisma/client");
+const { requireAuth, allowRoles, JWT_SECRET } = require("../middleware/auth");
+
+const prisma = new PrismaClient();
+const router = express.Router();
+
+const uploadDir = path.join(__dirname, "../../uploads");
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
+const allowedMime = ["application/pdf", "image/jpeg", "image/png"];
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      const safeName = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+      cb(null, safeName);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (!allowedMime.includes(file.mimetype)) {
+      return cb(new Error("Only PDF, JPG, and PNG files are allowed"));
+    }
+    cb(null, true);
+  },
+});
+
+const REGION_DEFAULTS = {
+  NA_USA_CAN: { currency: "USD", distanceUnit: "miles", weightUnit: "lbs" },
+  EUROPE_UK_NO: { currency: "EUR", distanceUnit: "km", weightUnit: "kg" },
+  ARAB_GCC: { currency: "AED", distanceUnit: "km", weightUnit: "kg" },
+  AUSTRALIA: { currency: "AUD", distanceUnit: "km", weightUnit: "kg" },
+  CHINA: { currency: "CNY", distanceUnit: "km", weightUnit: "kg" },
+  RUSSIA: { currency: "RUB", distanceUnit: "km", weightUnit: "kg" },
+};
+
+function calculatePricing({ role, distanceValue, weightValue, truckType, distanceUnit, isCrossBorder }) {
+  const perMileMap = {
+    BOX: 1.85,
+    DRY_VAN: 2.35,
+    REEFER: 2.75,
+    FLATBED: 2.65,
+    LARGE: 3.10,
+  };
+  const baseUnitRate = perMileMap[truckType] || 2.25;
+  const effectiveUnitRate = distanceUnit === "km" ? baseUnitRate * 0.62 : baseUnitRate;
+  const weightThreshold = distanceUnit === "km" ? 2250 : 5000;
+  const weightFactor = Math.max(0, (weightValue - weightThreshold) / 1000) * 0.08;
+  const borderSurcharge = isCrossBorder ? 45.0 : 0;
+
+  const baseRate = Number((distanceValue * (effectiveUnitRate + weightFactor) + borderSurcharge).toFixed(2));
+  const marginPercent = role === "BROKER" ? 5 : 10;
+  const marginAmount = Number(((baseRate * marginPercent) / 100).toFixed(2));
+  const platformFee = 5.0;
+  const driverPayout = Number(Math.max(0, baseRate - marginAmount - platformFee).toFixed(2));
+
+  return { baseRate, marginPercent, marginAmount, platformFee, driverPayout };
+}
+
+async function postStageAlert(loadId, actorId, stageText) {
+  await prisma.loadMessage.create({
+    data: { loadId, senderId: actorId, body: stageText, isSystemMsg: true },
+  });
+}
+
+async function logAudit(actorId, action, targetType, targetId, details = "") {
+  await prisma.auditLog.create({
+    data: { actorId, action, targetType, targetId, details },
+  });
+}
+
+// 1. Register
+router.post("/auth/register", async (req, res) => {
+  try {
+    const { email, password, fullName, role, region } = req.body;
+    const publicRoles = ["DIRECT_SHIPPER", "BROKER", "DRIVER", "TRUCK_OWNER"];
+    const validRegions = Object.keys(REGION_DEFAULTS);
+    if (!email || !password || !fullName || !publicRoles.includes(role)) {
+      return res.status(400).json({ error: "Invalid registration details" });
+    }
+    if (String(password).length < 8) {
+      return res.status(400).json({ error: "Password must be at least 8 characters" });
+    }
+
+    const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+    if (existing) return res.status(409).json({ error: "Email already registered" });
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const chosenRegion = validRegions.includes(region) ? region : "NA_USA_CAN";
+
+    const user = await prisma.user.create({
+      data: {
+        email: email.toLowerCase().trim(),
+        passwordHash,
+        fullName: fullName.trim(),
+        role,
+        region: chosenRegion,
+      },
+      select: { id: true, email: true, fullName: true, role: true, region: true },
+    });
+
+    const token = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET, { expiresIn: "12h" });
+    res.status(201).json({ token, user });
+  } catch (err) {
+    res.status(500).json({ error: "Registration failed" });
+  }
+});
+
+// 2. Login
+router.post("/auth/login", async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user = await prisma.user.findUnique({ where: { email: String(email || "").toLowerCase().trim() } });
+    if (!user || !user.isActive) {
+      return res.status(401).json({ error: "Invalid credentials or account disabled" });
+    }
+
+    const ok = await bcrypt.compare(String(password || ""), user.passwordHash);
+    if (!ok) return res.status(401).json({ error: "Invalid credentials" });
+
+    const token = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET, { expiresIn: "12h" });
+    await logAudit(user.id, "LOGIN", "USER", user.id, `Role: ${user.role}`);
+
+    res.json({
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        role: user.role,
+        region: user.region,
+        locationShared: user.locationShared,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ error: "Login failed" });
+  }
+});
+
+// 3. Create Load
+router.post("/loads", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async (req, res) => {
+  try {
+    const {
+      title,
+      cargoType,
+      truckType,
+      region,
+      currency,
+      weightValue,
+      distanceValue,
+      originCountry,
+      destinationCountry,
+      isCrossBorder,
+      borderPoint,
+      pickupLocation,
+      deliveryLocation,
+      scheduledDate,
+      isReturnLoad,
+    } = req.body;
+
+    const chosenRegion = REGION_DEFAULTS[region] ? region : "NA_USA_CAN";
+    const defaults = REGION_DEFAULTS[chosenRegion];
+    const crossBorder =
+      Boolean(isCrossBorder) ||
+      (originCountry &&
+        destinationCountry &&
+        originCountry.trim().toLowerCase() !== destinationCountry.trim().toLowerCase());
+
+    const pricing = calculatePricing({
+      role: req.user.role,
+      distanceValue: Number(distanceValue),
+      weightValue: Number(weightValue),
+      truckType,
+      distanceUnit: defaults.distanceUnit,
+      isCrossBorder: crossBorder,
+    });
+
+    const load = await prisma.load.create({
+      data: {
+        title,
+        cargoType,
+        truckType,
+        region: chosenRegion,
+        currency: currency || defaults.currency,
+        distanceUnit: defaults.distanceUnit,
+        weightUnit: defaults.weightUnit,
+        weightValue: Number(weightValue),
+        distanceValue: Number(distanceValue),
+        originCountry: originCountry || "USA",
+        destinationCountry: destinationCountry || originCountry || "USA",
+        isCrossBorder: crossBorder,
+        borderPoint: crossBorder ? borderPoint || "Standard Customs Port" : null,
+        customsStatus: crossBorder ? "PENDING_DOCS" : "NOT_REQUIRED",
+        pickupLocation,
+        deliveryLocation,
+        scheduledDate: new Date(scheduledDate || Date.now()),
+        isReturnLoad: Boolean(isReturnLoad),
+        shipperId: req.user.id,
+        ...pricing,
+      },
+    });
+
+    res.status(201).json({
+      id: load.id,
+      title: load.title,
+      region: load.region,
+      currency: load.currency,
+      isCrossBorder: load.isCrossBorder,
+      status: load.status,
+      baseRate: load.baseRate,
+    });
+  } catch (err) {
+    res.status(400).json({ error: "Could not create load" });
+  }
+});
+
+// 4. List Loads
+router.get("/loads", requireAuth, async (req, res) => {
+  try {
+    const { truckType, region, isCrossBorder, isReturnLoad, mine } = req.query;
+    const where = {};
+
+    if (truckType) where.truckType = truckType;
+    if (region && REGION_DEFAULTS[region]) where.region = region;
+    if (isCrossBorder === "true") where.isCrossBorder = true;
+    if (isReturnLoad === "true") where.isReturnLoad = true;
+
+    if (req.user.role === "DIRECT_SHIPPER" || req.user.role === "BROKER") {
+      where.shipperId = req.user.id;
+    } else if (req.user.role === "DRIVER") {
+      if (mine === "true") where.driverId = req.user.id;
+      else where.status = "AVAILABLE";
+    } else if (req.user.role === "TRUCK_OWNER") {
+      if (mine === "true") where.truckOwnerId = req.user.id;
+      else where.status = { in: ["AVAILABLE", "ACCEPTED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"] };
+    }
+
+    const loads = await prisma.load.findMany({
+      where,
+      orderBy: [{ scheduledDate: "asc" }, { createdAt: "desc" }],
+      include: {
+        driver: {
+          select: { id: true, fullName: true, locationShared: true, lastLat: true, lastLng: true, lastLocAt: true },
+        },
+        invoice: true,
+      },
+    });
+
+    const sanitized = loads.map((l) => {
+      const tracking =
+        l.driver && l.driver.locationShared
+          ? { shared: true, lat: l.driver.lastLat, lng: l.driver.lastLng, updatedAt: l.driver.lastLocAt }
+          : { shared: false, lat: null, lng: null, updatedAt: null };
+
+      const item = {
+        id: l.id,
+        title: l.title,
+        cargoType: l.cargoType,
+        truckType: l.truckType,
+        region: l.region,
+        currency: l.currency,
+        distanceUnit: l.distanceUnit,
+        weightUnit: l.weightUnit,
+        weightValue: l.weightValue,
+        distanceValue: l.distanceValue,
+        originCountry: l.originCountry,
+        destinationCountry: l.destinationCountry,
+        isCrossBorder: l.isCrossBorder,
+        borderPoint: l.borderPoint,
+        customsStatus: l.customsStatus,
+        pickupLocation: l.pickupLocation,
+        deliveryLocation: l.deliveryLocation,
+        scheduledDate: l.scheduledDate,
+        isReturnLoad: l.isReturnLoad,
+        status: l.status,
+        paymentStatus: l.paymentStatus,
+        baseRate: l.baseRate,
+        driverName: l.driver ? l.driver.fullName : null,
+        tracking,
+        invoice: l.invoice,
+      };
+
+      if (req.user.role === "DRIVER" || req.user.role === "TRUCK_OWNER") {
+        item.estimatedPayout = l.driverPayout;
+      }
+      if (req.user.role === "SUPER_ADMIN") {
+        item.adminFinance = {
+          shipperId: l.shipperId,
+          marginPercent: l.marginPercent,
+          marginAmount: l.marginAmount,
+          platformFee: l.platformFee,
+          driverPayout: l.driverPayout,
+        };
+      }
+      return item;
+    });
+
+    res.json(sanitized);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch loads" });
+  }
+});
+
+// 5. Customs Status
+router.post("/loads/:id/customs", requireAuth, async (req, res) => {
+  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+  if (!load || !load.isCrossBorder) return res.status(400).json({ error: "Not a cross-border load" });
+
+  const allowed =
+    req.user.role === "SUPER_ADMIN" ||
+    req.user.role === "WORKER" ||
+    load.shipperId === req.user.id ||
+    load.driverId === req.user.id;
+  if (!allowed) return res.status(403).json({ error: "Forbidden" });
+
+  const nextCustoms = req.body.customsStatus === "CLEARED" ? "CLEARED" : "PENDING_DOCS";
+  const updated = await prisma.load.update({
+    where: { id: load.id },
+    data: { customsStatus: nextCustoms },
+  });
+
+  await postStageAlert(
+    load.id,
+    req.user.id,
+    `Border / Customs status updated to ${nextCustoms} (${load.originCountry} -> ${load.destinationCountry}).`
+  );
+  res.json({ id: updated.id, customsStatus: updated.customsStatus });
+});
+
+// 6. Edit Load
+router.patch("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async (req, res) => {
+  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+  if (!load) return res.status(404).json({ error: "Load not found" });
+  if (load.shipperId !== req.user.id) return res.status(403).json({ error: "Not your load" });
+  if (load.status !== "AVAILABLE") {
+    return res.status(400).json({ error: "Cannot edit load after acceptance" });
+  }
+
+  const updated = await prisma.load.update({
+    where: { id: load.id },
+    data: {
+      title: req.body.title ?? load.title,
+      cargoType: req.body.cargoType ?? load.cargoType,
+      scheduledDate: req.body.scheduledDate ? new Date(req.body.scheduledDate) : load.scheduledDate,
+    },
+  });
+  res.json(updated);
+});
+
+// 7. Delete Load
+router.delete("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async (req, res) => {
+  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+  if (!load) return res.status(404).json({ error: "Load not found" });
+  if (load.shipperId !== req.user.id) return res.status(403).json({ error: "Not your load" });
+  if (load.status !== "AVAILABLE") {
+    return res.status(400).json({ error: "Cannot delete load after acceptance" });
+  }
+
+  await prisma.load.delete({ where: { id: load.id } });
+  res.json({ deleted: true, id: load.id });
+});
+
+// 8. Accept Load
+router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"), async (req, res) => {
+  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+  if (!load) return res.status(404).json({ error: "Load not found" });
+  if (load.status !== "AVAILABLE") return res.status(409).json({ error: "Load no longer available" });
+
+  const updated = await prisma.load.update({
+    where: { id: load.id },
+    data: {
+      status: "ACCEPTED",
+      paymentStatus: "HELD",
+      driverId: req.user.role === "DRIVER" ? req.user.id : req.body.driverId || req.user.id,
+      truckOwnerId: req.user.role === "TRUCK_OWNER" ? req.user.id : null,
+      acceptedAt: new Date(),
+    },
+  });
+
+  await postStageAlert(load.id, req.user.id, `Order ACCEPTED by ${req.user.fullName}. Payment HELD.`);
+  await logAudit(req.user.id, "ACCEPT_LOAD", "LOAD", load.id);
+  res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
+});
+
+// 9. Progress Status
+router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER", "WORKER"), async (req, res) => {
+  const { nextStatus } = req.body;
+  const allowedFlow = {
+    ACCEPTED: "PICKED_UP",
+    PICKED_UP: "IN_TRANSIT",
+    IN_TRANSIT: "DELIVERED",
+  };
+
+  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+  if (!load) return res.status(404).json({ error: "Load not found" });
+  if (req.user.role === "DRIVER" && load.driverId !== req.user.id) {
+    return res.status(403).json({ error: "Not assigned to this driver" });
+  }
+  if (allowedFlow[load.status] !== nextStatus) {
+    return res.status(400).json({ error: `Invalid transition from ${load.status} to ${nextStatus}` });
+  }
+
+  const now = new Date();
+  const data = { status: nextStatus };
+  if (nextStatus === "PICKED_UP") data.pickedUpAt = now;
+  if (nextStatus === "IN_TRANSIT") data.inTransitAt = now;
+  if (nextStatus === "DELIVERED") {
+    data.deliveredAt = now;
+    data.paymentStatus = "RELEASED";
+    data.invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${load.id.slice(-4).toUpperCase()}`;
+  }
+
+  const updated = await prisma.load.update({ where: { id: load.id }, data });
+
+  if (nextStatus === "DELIVERED") {
+    await prisma.invoice.upsert({
+      where: { loadId: load.id },
+      update: {},
+      create: {
+        invoiceNumber: updated.invoiceNumber,
+        loadId: load.id,
+        issuedToId: load.shipperId,
+        currency: load.currency,
+        totalAmount: load.baseRate,
+        platformFee: load.platformFee,
+      },
+    });
+    await postStageAlert(
+      load.id,
+      req.user.id,
+      `Order DELIVERED! Payment RELEASED (${load.currency} ${load.driverPayout}). Invoice ${updated.invoiceNumber} ready.`
+    );
+  } else if (nextStatus === "PICKED_UP") {
+    await postStageAlert(load.id, req.user.id, `Order PICKED UP by ${req.user.fullName}.`);
+  }
+
+  await logAudit(req.user.id, `STATUS_${nextStatus}`, "LOAD", load.id);
+  res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
+});
+
+// 10. Location Toggle
+router.post("/location/toggle", requireAuth, allowRoles("DRIVER"), async (req, res) => {
+  const { locationShared, lat, lng } = req.body;
+  const updated = await prisma.user.update({
+    where: { id: req.user.id },
+    data: {
+      locationShared: Boolean(locationShared),
+      lastLat: locationShared && typeof lat === "number" ? lat : null,
+      lastLng: locationShared && typeof lng === "number" ? lng : null,
+      lastLocAt: locationShared ? new Date() : null,
+    },
+    select: { id: true, locationShared: true, lastLat: true, lastLng: true },
+  });
+  res.json(updated);
+});
+
+// 11. Messages & Documents
+router.get("/loads/:id/messages", requireAuth, async (req, res) => {
+  const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+  if (!load) return res.status(404).json({ error: "Load not found" });
+
+  const canAccess =
+    ["SUPER_ADMIN", "WORKER"].includes(req.user.role) ||
+    [load.shipperId, load.driverId, load.truckOwnerId].includes(req.user.id);
+  if (!canAccess) return res.status(403).json({ error: "Access denied" });
+
+  const messages = await prisma.loadMessage.findMany({
+    where: { loadId: load.id },
+    orderBy: { createdAt: "asc" },
+    include: { sender: { select: { fullName: true, role: true } } },
+  });
+  res.json(messages);
+});
+
+router.post("/loads/:id/messages", requireAuth, upload.single("file"), async (req, res) => {
+  try {
+    const load = await prisma.load.findUnique({ where: { id: req.params.id } });
+    if (!load) return res.status(404).json({ error: "Load not found" });
+
+    const canAccess =
+      ["SUPER_ADMIN", "WORKER"].includes(req.user.role) ||
+      [load.shipperId, load.driverId, load.truckOwnerId].includes(req.user.id);
+    if (!canAccess) return res.status(403).json({ error: "Access denied" });
+
+    const msg = await prisma.loadMessage.create({
+      data: {
+        loadId: load.id,
+        senderId: req.user.id,
+        body: String(req.body.body || "").trim() || (req.file ? `Uploaded document: ${req.file.originalname}` : ""),
+        fileUrl: req.file ? `/uploads/${req.file.filename}` : null,
+        fileName: req.file ? req.file.originalname : null,
+      },
+    });
+    res.status(201).json(msg);
+  } catch (err) {
+    res.status(400).json({ error: err.message || "Message failed" });
+  }
+});
+
+// 12. Monthly Ledger
+router.get("/ledger/monthly", requireAuth, async (req, res) => {
+  const month = req.query.month || new Date().toISOString().slice(0, 7);
+  const start = new Date(`${month}-01T00:00:00.000Z`);
+  const end = new Date(start);
+  end.setMonth(end.getMonth() + 1);
+
+  const where = { createdAt: { gte: start, lt: end } };
+  if (["DIRECT_SHIPPER", "BROKER"].includes(req.user.role)) where.shipperId = req.user.id;
+  if (req.user.role === "DRIVER") where.driverId = req.user.id;
+  if (req.user.role === "TRUCK_OWNER") where.truckOwnerId = req.user.id;
+
+  const loads = await prisma.load.findMany({ where });
+  const delivered = loads.filter((l) => l.status === "DELIVERED");
+
+  const summary = {
+    month,
+    totalLoads: loads.length,
+    deliveredLoads: delivered.length,
+    grossVolume: Number(delivered.reduce((s, l) => s + l.baseRate, 0).toFixed(2)),
+    totalDriverPayouts: Number(delivered.reduce((s, l) => s + l.driverPayout, 0).toFixed(2)),
+  };
+
+  if (req.user.role === "SUPER_ADMIN") {
+    summary.platformMarginEarned = Number(delivered.reduce((s, l) => s + l.marginAmount, 0).toFixed(2));
+    summary.platformFlatFeesEarned = Number((delivered.length * 5).toFixed(2));
+    summary.netPlatformRevenue = Number((summary.platformMarginEarned + summary.platformFlatFeesEarned).toFixed(2));
+  }
+
+  res.json(summary);
+});
+
+// 13. Super Admin Worker & Audit Control
+router.post("/admin/workers", requireAuth, allowRoles("SUPER_ADMIN"), async (req, res) => {
+  const { email, password, fullName } = req.body;
+  const passwordHash = await bcrypt.hash(password, 12);
+  const worker = await prisma.user.create({
+    data: {
+      email: email.toLowerCase().trim(),
+      passwordHash,
+      fullName: fullName.trim(),
+      role: "WORKER",
+      createdById: req.user.id,
+    },
+    select: { id: true, email: true, fullName: true, role: true, isActive: true },
+  });
+  await logAudit(req.user.id, "CREATE_WORKER", "USER", worker.id, worker.email);
+  res.status(201).json(worker);
+});
+
+router.patch("/admin/workers/:id/status", requireAuth, allowRoles("SUPER_ADMIN"), async (req, res) => {
+  const worker = await prisma.user.update({
+    where: { id: req.params.id },
+    data: { isActive: Boolean(req.body.isActive) },
+    select: { id: true, email: true, fullName: true, isActive: true },
+  });
+  await logAudit(req.user.id, req.body.isActive ? "ENABLE_WORKER" : "DISABLE_WORKER", "USER", worker.id);
+  res.json(worker);
+});
+
+router.get("/admin/audit-logs", requireAuth, allowRoles("SUPER_ADMIN"), async (_req, res) => {
+  const logs = await prisma.auditLog.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    include: { actor: { select: { fullName: true, role: true } } },
+  });
+  res.json(logs);
+});
+
+module.exports = router;
