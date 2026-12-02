@@ -179,6 +179,9 @@
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
           <button id="loc-toggle-btn" type="button" class="hidden" onclick="toggleLocation()">Location: ON</button>
+          <button type="button" id="alert-sound-btn" class="secondary" onclick="toggleAlertAudio()">
+            Alert Sound &amp; Voice: ON
+          </button>
           <input id="ledger-month" type="month" onchange="loadMonthlyLedger()" />
           <button type="button" class="danger" onclick="logout()">Sign Out</button>
         </div>
@@ -274,6 +277,7 @@
 
       <!-- Loads & Route Map -->
       <div class="card">
+        <div id="accept-alert-banner" class="hidden"></div>
         <h3>Loads, Route Map &amp; Live Order Tracking</h3>
         <div id="loads-list"></div>
       </div>
@@ -304,11 +308,6 @@
   </div>
 
   <script src="/app.js"></script>
+  <script src="/company-ops/receipt-alerts.js"></script>
 </body>
 </html>
-<div id="accept-alert-banner" class="hidden"></div>
-<button type="button" id="alert-sound-btn" class="secondary" onclick="toggleAlertAudio()">
-  Alert Sound &amp; Voice: ON
-</button>
-
-<script src="/company-ops/receipt-alerts.js"></script>
