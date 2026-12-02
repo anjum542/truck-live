@@ -50,6 +50,13 @@ enum PaymentStatus {
   RELEASED
 }
 
+enum TruckStatus {
+  AVAILABLE
+  ON_LOAD
+  MAINTENANCE
+  INACTIVE
+}
+
 enum MarketRegion {
   NA_USA_CAN
   EUROPE_UK_NO
@@ -64,6 +71,7 @@ model User {
   email              String             @unique
   passwordHash       String
   fullName           String
+  companyName        String?
   role               UserRole
   region             MarketRegion       @default(NA_USA_CAN)
   isActive           Boolean            @default(true)
@@ -82,10 +90,28 @@ model User {
   shipperLoads       Load[]             @relation("ShipperLoads")
   driverLoads        Load[]             @relation("DriverLoads")
   ownerLoads         Load[]             @relation("OwnerLoads")
+  trucks             Truck[]            @relation("OwnerTrucks")
   messages           LoadMessage[]
   auditLogs          AuditLog[]         @relation("ActorLogs")
   invoices           Invoice[]
   documents          UserDocument[]
+}
+
+model Truck {
+  id           String      @id @default(cuid())
+  ownerId      String
+  owner        User        @relation("OwnerTrucks", fields: [ownerId], references: [id], onDelete: Cascade)
+  truckNumber  String
+  truckType    String      @default("DRY_VAN")
+  status       TruckStatus @default(AVAILABLE)
+  driverName   String?
+  driverPhone  String?
+  odometerKm   Float       @default(0)
+  notes        String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  loads        Load[]
 }
 
 model UserDocument {
@@ -139,7 +165,8 @@ model Load {
   marginPercent      Float
   marginAmount       Float
   rateWithProfit     Float?
-  platformFee        Float         @default(5.0)
+  platformFee        Float         @default(2.0)
+  feeRangeKm         Float         @default(200.0)
   driverPayout       Float
   invoiceNumber      String?       @unique
 
@@ -151,6 +178,9 @@ model Load {
 
   truckOwnerId       String?
   truckOwner         User?         @relation("OwnerLoads", fields: [truckOwnerId], references: [id])
+
+  truckId            String?
+  truck              Truck?        @relation(fields: [truckId], references: [id], onDelete: SetNull)
 
   acceptedAt         DateTime?
   pickedUpAt         DateTime?
@@ -185,9 +215,42 @@ model Invoice {
   issuedTo      User     @relation(fields: [issuedToId], references: [id])
   currency      String   @default("USD")
   totalAmount   Float
-  platformFee   Float    @default(5.0)
+  platformFee   Float    @default(2.0)
   status        String   @default("ISSUED")
   issuedAt      DateTime @default(now())
+}
+
+model PricingConfig {
+  id                  String   @id @default("default")
+  shipperMarginPct    Float    @default(10.0)
+  brokerMarginPct     Float    @default(5.0)
+  feeThresholdKm      Float    @default(200.0)
+  shortRangeFee       Float    @default(2.0)
+  longRangeFee        Float    @default(5.0)
+  baseFuelPrice       Float    @default(1.60)
+  currentFuelPrice    Float    @default(1.60)
+  fuelAdjustmentPerPct Float   @default(0.015)
+  boxRatePerMile      Float    @default(1.85)
+  dryVanRatePerMile   Float    @default(2.35)
+  reeferRatePerMile   Float    @default(2.75)
+  flatbedRatePerMile  Float    @default(2.65)
+  largeRatePerMile    Float    @default(3.10)
+  crossBorderSurcharge Float   @default(45.0)
+  updatedAt           DateTime @updatedAt
+}
+
+model RouteRate {
+  id               String   @id @default(cuid())
+  pickupLocation   String
+  deliveryLocation String
+  region           String?
+  distanceKm       Float?
+  fixedOrAdjRate   Float    @default(0)
+  isFixedRate      Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([pickupLocation, deliveryLocation])
 }
 
 model AuditLog {
