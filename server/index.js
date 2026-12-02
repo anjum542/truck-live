@@ -5,6 +5,7 @@ const cors = require("cors");
 const rateLimit = require("express-rate-limit");
 const multer = require("multer");
 const path = require("path");
+const fs = require("fs");
 const systemRoutes = require("./routes/system");
 
 const app = express();
@@ -34,18 +35,37 @@ const limiter = rateLimit({
 });
 app.use("/api", limiter);
 
-const publicDir = path.join(__dirname, "../public");
+// خود بخود درست public فولڈر ڈھونڈنے کا طریقہ
+const candidatePublicDirs = [
+  path.join(__dirname, "../public"),
+  path.join(__dirname, "public"),
+  path.resolve(process.cwd(), "public"),
+  path.resolve(process.cwd(), "../public"),
+];
+const publicDir =
+  candidatePublicDirs.find((dir) => fs.existsSync(path.join(dir, "index.html"))) ||
+  path.join(__dirname, "../public");
 
-// نوٹ: یقینی بنائیں کہ routes/system.js میں بھی یہی uploadDir استعمال ہو رہا ہو
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 app.use(express.static(publicDir));
 
-app.get("/", (_req, res) => {
-  res.sendFile(path.join(publicDir, "index.html"));
+app.get("/", (_req, res, next) => {
+  const indexPath = path.join(publicDir, "index.html");
+  if (!fs.existsSync(indexPath)) {
+    return res.status(404).json({
+      error: "index.html not found",
+      searchedPaths: candidatePublicDirs,
+      cwd: process.cwd(),
+      dirname: __dirname,
+    });
+  }
+  return res.sendFile(indexPath, (err) => {
+    if (err) next(err);
+  });
 });
 
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, service: "truck-live-server" });
+  res.json({ ok: true, service: "truck-live-server", publicDir });
 });
 
 app.use("/api", systemRoutes);
