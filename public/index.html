@@ -212,12 +212,12 @@
         </div>
       </div>
 
-      <!-- TRUCK OWNER DEDICATED PORTAL -->
+      <!-- TRUCK OWNER FLEET & ORDERS PORTAL (NO AUTO-RATE SECTION HERE) -->
       <div id="truck-owner-portal" class="card hidden" style="border:1px solid rgba(249,115,22,0.5);">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
           <div>
             <div class="hero-tag" style="margin-bottom:4px;">Truck Owner Control Center</div>
-            <h3 style="margin:0;">Fleet, Live Loads, KM Tracker, Monthly Accounts &amp; Print Reports</h3>
+            <h3 style="margin:0;">Fleet, Drivers, Live Loads, KM Tracker &amp; Monthly Accounts</h3>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="secondary" onclick="printOwnerMonthlyStatement()">Print Monthly Account</button>
@@ -225,10 +225,8 @@
           </div>
         </div>
 
-        <!-- KM & Order Summary Cards -->
         <div id="owner-kpi-grid" class="grid" style="margin-bottom:14px;"></div>
 
-        <!-- Add / Manage Trucks -->
         <div class="route-box" style="margin-bottom:14px;">
           <h4 style="margin:0 0 10px 0; color:#fff;">Add Truck to Your Fleet</h4>
           <div class="grid">
@@ -255,13 +253,11 @@
           </div>
         </div>
 
-        <!-- Trucks & Active Loads List -->
         <div style="margin-bottom:16px;">
-          <h4 style="margin:0 0 8px 0; color:#fff;">My Trucks &amp; Live Load Status (Change Driver / Delete Truck)</h4>
+          <h4 style="margin:0 0 8px 0; color:#fff;">My Trucks &amp; Driver Assignments</h4>
           <div id="owner-trucks-list"></div>
         </div>
 
-        <!-- All Order Types Breakdown & Monthly Account -->
         <div>
           <h4 style="margin:0 0 8px 0; color:#fff;">All Order Types Breakdown &amp; Monthly Statement</h4>
           <div class="tab-bar">
@@ -282,8 +278,9 @@
         <div id="role-pricing-note" class="role-note"></div>
       </div>
 
+      <!-- POST LOAD ONLY FOR DIRECT_SHIPPER & BROKER (AUTO RATE SHOWN DURING POSTING) -->
       <div id="post-load-card" class="card hidden">
-        <h3>Post Domestic or Cross-Border Load (Location-to-Location &amp; Fuel Auto Rate)</h3>
+        <h3>Post Load (Shipper / Broker Auto Rate on Post)</h3>
         <div class="grid">
           <input id="l-title" placeholder="Load Title" />
           <input id="l-cargo" placeholder="Cargo Type" />
@@ -330,7 +327,7 @@
           </label>
         </div>
         <div id="auto-rate-preview" class="route-box">
-          Enter pickup and delivery locations to calculate location-to-location &amp; fuel-adjusted rate automatically.
+          Enter pickup and delivery locations to auto-calculate rate before posting.
         </div>
         <div style="margin-top:12px;">
           <button type="button" onclick="createLoad()">Post a Load</button>
