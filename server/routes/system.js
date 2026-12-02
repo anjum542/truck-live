@@ -146,6 +146,9 @@ const VALID_DOC_TYPES = [
   "OTHER",
 ];
 
+const VALID_TRUCK_TYPES = ["BOX", "DRY_VAN", "REEFER", "FLATBED", "LARGE"];
+const VALID_TRUCK_STATUSES = ["AVAILABLE", "ON_LOAD", "MAINTENANCE", "INACTIVE"];
+
 const ALLOWED_TRANSITIONS = {
   AVAILABLE: ["ACCEPTED"],
   ACCEPTED: ["PICKED_UP"],
@@ -154,28 +157,152 @@ const ALLOWED_TRANSITIONS = {
   DELIVERED: [],
 };
 
-function calculatePricing({ role, distanceValue, weightValue, truckType, distanceUnit, isCrossBorder }) {
+const DEFAULT_PRICING_CONFIG = {
+  id: "default",
+  shipperMarginPct: 10.0,
+  brokerMarginPct: 5.0,
+  feeThresholdKm: 200.0,
+  shortRangeFee: 2.0,
+  longRangeFee: 5.0,
+  baseFuelPrice: 1.6,
+  currentFuelPrice: 1.6,
+  fuelAdjustmentPerPct: 0.015,
+  boxRatePerMile: 1.85,
+  dryVanRatePerMile: 2.35,
+  reeferRatePerMile: 2.75,
+  flatbedRatePerMile: 2.65,
+  largeRatePerMile: 3.1,
+  crossBorderSurcharge: 45.0,
+};
+
+function normalizeLocKey(str) {
+  return String(str || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function toKm(distanceValue, distanceUnit) {
+  const val = Number(distanceValue || 0);
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  return distanceUnit === "miles" ? Number((val * 1.60934).toFixed(2)) : Number(val.toFixed(2));
+}
+
+function inferRouteDistance(pickupLocation, deliveryLocation, region, distanceUnit, routeRate) {
+  if (routeRate && Number(routeRate.distanceKm) > 0) {
+    const km = Number(routeRate.distanceKm);
+    return distanceUnit === "miles" ? Number((km / 1.60934).toFixed(1)) : Number(km.toFixed(1));
+  }
+
+  const p = normalizeLocKey(pickupLocation);
+  const d = normalizeLocKey(deliveryLocation);
+  if (!p || !d) return 0;
+
+  if (p === d) return distanceUnit === "miles" ? 25 : 40;
+
+  // Deterministic location-to-location estimate when distance input is omitted
+  let hash = 0;
+  const pair = `${p}=>${d}`;
+  for (let i = 0; i < pair.length; i += 1) {
+    hash = (hash * 31 + pair.charCodeAt(i)) % 900;
+  }
+  const baseKm = 80 + hash;
+  return distanceUnit === "miles" ? Number((baseKm / 1.60934).toFixed(1)) : Number(baseKm.toFixed(1));
+}
+
+async function getActivePricingConfig() {
+  try {
+    const cfg = await prisma.pricingConfig.findUnique({ where: { id: "default" } });
+    return { ...DEFAULT_PRICING_CONFIG, ...(cfg || {}) };
+  } catch {
+    return { ...DEFAULT_PRICING_CONFIG };
+  }
+}
+
+async function findMatchingRouteRate(pickupLocation, deliveryLocation) {
+  const pNorm = normalizeLocKey(pickupLocation);
+  const dNorm = normalizeLocKey(deliveryLocation);
+  if (!pNorm || !dNorm) return null;
+
+  try {
+    const exact = await prisma.routeRate.findUnique({
+      where: {
+        pickupLocation_deliveryLocation: {
+          pickupLocation: pNorm,
+          deliveryLocation: dNorm,
+        },
+      },
+    });
+    if (exact) return exact;
+
+    const all = await prisma.routeRate.findMany({ take: 200 });
+    return (
+      all.find(
+        (r) =>
+          (pNorm.includes(normalizeLocKey(r.pickupLocation)) &&
+            dNorm.includes(normalizeLocKey(r.deliveryLocation))) ||
+          (normalizeLocKey(r.pickupLocation).includes(pNorm) &&
+            normalizeLocKey(r.deliveryLocation).includes(dNorm))
+      ) || null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function calculatePricing({
+  role,
+  distanceValue,
+  weightValue,
+  truckType,
+  distanceUnit,
+  isCrossBorder,
+  config = DEFAULT_PRICING_CONFIG,
+  routeRate = null,
+}) {
   const perMileMap = {
-    BOX: 1.85,
-    DRY_VAN: 2.35,
-    REEFER: 2.75,
-    FLATBED: 2.65,
-    LARGE: 3.1,
+    BOX: Number(config.boxRatePerMile ?? 1.85),
+    DRY_VAN: Number(config.dryVanRatePerMile ?? 2.35),
+    REEFER: Number(config.reeferRatePerMile ?? 2.75),
+    FLATBED: Number(config.flatbedRatePerMile ?? 2.65),
+    LARGE: Number(config.largeRatePerMile ?? 3.1),
   };
-  const baseUnitRate = perMileMap[truckType] || 2.25;
+
+  const baseUnitRate = perMileMap[truckType] || Number(config.dryVanRatePerMile ?? 2.35);
   const effectiveUnitRate = distanceUnit === "km" ? baseUnitRate * 0.62 : baseUnitRate;
   const weightThreshold = distanceUnit === "km" ? 2250 : 5000;
   const weightFactor = Math.max(0, (Number(weightValue || 0) - weightThreshold) / 1000) * 0.08;
-  const borderSurcharge = isCrossBorder ? 45.0 : 0;
+  const borderSurcharge = isCrossBorder ? Number(config.crossBorderSurcharge ?? 45.0) : 0;
 
-  const dist = Number(distanceValue || 0);
-  const baseRate = Number((dist * (effectiveUnitRate + weightFactor) + borderSurcharge).toFixed(2));
+  const dist = Math.max(0, Number(distanceValue || 0));
+  const distKm = toKm(dist, distanceUnit);
 
-  const marginPercent = role === "BROKER" ? 5 : 10;
+  // Oil / Fuel auto rate adjustment (up when currentFuelPrice > baseFuelPrice, down when lower)
+  const baseFuel = Math.max(0.01, Number(config.baseFuelPrice ?? 1.6));
+  const currFuel = Math.max(0, Number(config.currentFuelPrice ?? baseFuel));
+  const fuelDeltaPct = ((currFuel - baseFuel) / baseFuel) * 100;
+  const fuelMultiplier = Math.max(0.5, 1 + (fuelDeltaPct * Number(config.fuelAdjustmentPerPct ?? 0.015)) / 100);
+
+  const routeAdj = Number(routeRate?.fixedOrAdjRate || 0);
+  const computedRate = dist * (effectiveUnitRate + weightFactor) * fuelMultiplier + borderSurcharge;
+  const baseRate = Number(
+    Math.max(
+      10,
+      routeRate?.isFixedRate ? Math.max(0, routeAdj) * fuelMultiplier + borderSurcharge : computedRate + routeAdj
+    ).toFixed(2)
+  );
+
+  const marginPercent =
+    role === "BROKER" ? Number(config.brokerMarginPct ?? 5) : Number(config.shipperMarginPct ?? 10);
   const marginAmount = Number(((baseRate * marginPercent) / 100).toFixed(2));
   const rateWithProfit = Number((baseRate + marginAmount).toFixed(2));
 
-  const platformFee = 5.0;
+  // Admin-configurable fee by distance range (default: <= 200 km -> 2, > 200 km -> 5)
+  const feeThresholdKm = Math.max(1, Number(config.feeThresholdKm ?? 200));
+  const shortRangeFee = Math.max(0, Number(config.shortRangeFee ?? 2));
+  const longRangeFee = Math.max(0, Number(config.longRangeFee ?? 5));
+  const platformFee = Number((distKm > feeThresholdKm ? longRangeFee : shortRangeFee).toFixed(2));
+
   const driverPayout = Number(Math.max(0, baseRate - platformFee).toFixed(2));
 
   return {
@@ -184,7 +311,13 @@ function calculatePricing({ role, distanceValue, weightValue, truckType, distanc
     marginAmount,
     rateWithProfit,
     platformFee,
+    feeRangeKm: feeThresholdKm,
     driverPayout,
+    distanceKm: distKm,
+    fuelDeltaPct: Number(fuelDeltaPct.toFixed(2)),
+    currentFuelPrice: currFuel,
+    baseFuelPrice: baseFuel,
+    routeRateApplied: Boolean(routeRate),
   };
 }
 
@@ -303,23 +436,36 @@ function shapeLoadForRole(load, role) {
       ? Number(load.marginAmount)
       : Number(((Number(load.baseRate || 0) * Number(load.marginPercent || 0)) / 100).toFixed(2));
   const rateWithProfit = Number((Number(load.baseRate || 0) + marginAmount).toFixed(2));
-  const orderFee = Number(load.platformFee ?? 5);
+  const orderFee = Number(load.platformFee ?? 2);
   const driverPayout =
     load.driverPayout !== undefined && load.driverPayout !== null
       ? Number(load.driverPayout)
       : Number(Math.max(0, Number(load.baseRate || 0) - orderFee).toFixed(2));
+
+  const shipperCompany = load.shipper?.companyName || load.shipper?.fullName || "Shipper / Company";
+  const carrierCompany = load.truckOwner?.companyName || load.truckOwner?.fullName || load.driver?.fullName || null;
+  const acceptedByName = load.driver?.fullName || load.truckOwner?.fullName || null;
+  const truckNumber = load.truck?.truckNumber || null;
+  const truckDetails = load.truck
+    ? `${load.truck.truckNumber} (${load.truck.truckType})${load.truck.driverName ? ` - Driver: ${load.truck.driverName}` : ""}`
+    : load.truckType || null;
 
   const item = {
     id: load.id,
     title: load.title,
     cargoType: load.cargoType,
     truckType: load.truckType,
+    truckId: load.truckId || null,
+    truckNumber,
+    truckDetails,
     region: load.region,
     currency: load.currency,
     distanceUnit: load.distanceUnit,
     weightUnit: load.weightUnit,
     weightValue: load.weightValue,
     distanceValue: load.distanceValue,
+    distanceKm: toKm(load.distanceValue, load.distanceUnit),
+    feeRangeKm: Number(load.feeRangeKm ?? 200),
     originCountry: load.originCountry,
     destinationCountry: load.destinationCountry,
     isCrossBorder: load.isCrossBorder,
@@ -332,7 +478,17 @@ function shapeLoadForRole(load, role) {
     status: load.status,
     paymentStatus: load.paymentStatus,
     baseRate: load.baseRate,
-    driverName: load.driver ? load.driver.fullName : null,
+    companyName: shipperCompany,
+    shipperCompanyName: shipperCompany,
+    carrierCompanyName: carrierCompany,
+    acceptedByName,
+    driverName: load.driver ? load.driver.fullName : load.truck?.driverName || null,
+    truckOwnerName: load.truckOwner ? load.truckOwner.fullName : null,
+    acceptedAt: load.acceptedAt,
+    pickedUpAt: load.pickedUpAt,
+    inTransitAt: load.inTransitAt,
+    deliveredAt: load.deliveredAt,
+    createdAt: load.createdAt,
     tracking,
     invoice: load.invoice,
   };
@@ -342,11 +498,11 @@ function shapeLoadForRole(load, role) {
     item.driverOrderFee = orderFee;
     item.estimatedPayout = driverPayout;
   } else if (role === "BROKER") {
-    item.platformProfitPercent = 5;
+    item.platformProfitPercent = Number(load.marginPercent ?? 5);
     item.brokerProfitAmount = marginAmount;
     item.rateWithPlatformProfit = rateWithProfit;
   } else if (role === "DIRECT_SHIPPER") {
-    item.platformProfitPercent = 10;
+    item.platformProfitPercent = Number(load.marginPercent ?? 10);
     item.shipperProfitAmount = marginAmount;
     item.rateWithPlatformProfit = rateWithProfit;
   } else if (role === "SUPER_ADMIN") {
@@ -357,15 +513,32 @@ function shapeLoadForRole(load, role) {
       rateWithProfit,
       platformFee: orderFee,
       driverPayout,
+      netAdminEarned: Number((marginAmount + orderFee).toFixed(2)),
     };
   }
 
   return item;
 }
 
+const loadIncludes = {
+  driver: {
+    select: { id: true, fullName: true, companyName: true, locationShared: true, lastLat: true, lastLng: true, lastLocAt: true },
+  },
+  shipper: {
+    select: { id: true, fullName: true, companyName: true, role: true },
+  },
+  truckOwner: {
+    select: { id: true, fullName: true, companyName: true },
+  },
+  truck: {
+    select: { id: true, truckNumber: true, truckType: true, status: true, driverName: true, odometerKm: true },
+  },
+  invoice: true,
+};
+
 router.post("/auth/register", rateLimitMiddleware("register", 10, 60_000), upload.single("document"), async (req, res) => {
   try {
-    const { email, password, fullName, role, region, docType, documentNumber } = req.body;
+    const { email, password, fullName, companyName, role, region, docType, documentNumber } = req.body;
     const publicRoles = ["DIRECT_SHIPPER", "BROKER", "DRIVER", "TRUCK_OWNER"];
     const validRegions = Object.keys(REGION_DEFAULTS);
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -399,6 +572,7 @@ router.post("/auth/register", rateLimitMiddleware("register", 10, 60_000), uploa
         email: normalizedEmail,
         passwordHash,
         fullName: String(fullName).trim(),
+        companyName: companyName && String(companyName).trim() ? String(companyName).trim() : null,
         role,
         region: chosenRegion,
       },
@@ -406,6 +580,7 @@ router.post("/auth/register", rateLimitMiddleware("register", 10, 60_000), uploa
         id: true,
         email: true,
         fullName: true,
+        companyName: true,
         role: true,
         region: true,
         isVerified: true,
@@ -553,6 +728,7 @@ router.post("/auth/login", rateLimitMiddleware("login", 20, 60_000), async (req,
         id: user.id,
         email: user.email,
         fullName: user.fullName,
+        companyName: user.companyName,
         role: user.role,
         region: user.region,
         isVerified: user.isVerified,
@@ -562,6 +738,60 @@ router.post("/auth/login", rateLimitMiddleware("login", 20, 60_000), async (req,
     });
   } catch (_err) {
     res.status(500).json({ error: "Login failed" });
+  }
+});
+
+// Live location-to-location + oil/fuel rate preview
+router.post("/pricing/quote", requireAuth, async (req, res) => {
+  try {
+    const {
+      pickupLocation,
+      deliveryLocation,
+      region,
+      truckType,
+      distanceValue,
+      weightValue,
+      isCrossBorder,
+    } = req.body || {};
+
+    const chosenRegion = REGION_DEFAULTS[region] ? region : req.user.region || "NA_USA_CAN";
+    const defaults = REGION_DEFAULTS[chosenRegion];
+    const config = await getActivePricingConfig();
+    const routeRate = await findMatchingRouteRate(pickupLocation, deliveryLocation);
+
+    const parsedDist = Number(distanceValue);
+    const dist =
+      Number.isFinite(parsedDist) && parsedDist > 0
+        ? parsedDist
+        : inferRouteDistance(pickupLocation, deliveryLocation, chosenRegion, defaults.distanceUnit, routeRate);
+
+    const parsedWeight = Number(weightValue);
+    const weight = Number.isFinite(parsedWeight) && parsedWeight >= 0 ? parsedWeight : 0;
+
+    const quote = calculatePricing({
+      role: req.user.role,
+      distanceValue: dist,
+      weightValue: weight,
+      truckType: truckType || "DRY_VAN",
+      distanceUnit: defaults.distanceUnit,
+      isCrossBorder: Boolean(isCrossBorder),
+      config,
+      routeRate,
+    });
+
+    res.json({
+      pickupLocation: String(pickupLocation || "").trim(),
+      deliveryLocation: String(deliveryLocation || "").trim(),
+      region: chosenRegion,
+      currency: defaults.currency,
+      distanceUnit: defaults.distanceUnit,
+      weightUnit: defaults.weightUnit,
+      distanceValue: dist,
+      weightValue: weight,
+      ...quote,
+    });
+  } catch (_err) {
+    res.status(500).json({ error: "Failed to calculate rate quote" });
   }
 });
 
@@ -591,8 +821,19 @@ router.post(
         isReturnLoad,
       } = req.body;
 
-      const dist = Number(distanceValue);
-      const weight = weightValue === undefined || weightValue === null || weightValue === "" ? 0 : Number(weightValue);
+      const chosenRegion = REGION_DEFAULTS[region] ? region : "NA_USA_CAN";
+      const defaults = REGION_DEFAULTS[chosenRegion];
+      const config = await getActivePricingConfig();
+      const routeRate = await findMatchingRouteRate(pickupLocation, deliveryLocation);
+
+      const rawDist = Number(distanceValue);
+      const dist =
+        Number.isFinite(rawDist) && rawDist > 0
+          ? rawDist
+          : inferRouteDistance(pickupLocation, deliveryLocation, chosenRegion, defaults.distanceUnit, routeRate);
+
+      const weight =
+        weightValue === undefined || weightValue === null || weightValue === "" ? 0 : Number(weightValue);
 
       if (
         !title ||
@@ -611,8 +852,6 @@ router.post(
         return res.status(400).json({ error: "Invalid load fields or out-of-range distance/weight" });
       }
 
-      const chosenRegion = REGION_DEFAULTS[region] ? region : "NA_USA_CAN";
-      const defaults = REGION_DEFAULTS[chosenRegion];
       const crossBorder =
         Boolean(isCrossBorder) ||
         Boolean(
@@ -625,9 +864,11 @@ router.post(
         role: req.user.role,
         distanceValue: dist,
         weightValue: weight,
-        truckType,
+        truckType: truckType || "DRY_VAN",
         distanceUnit: defaults.distanceUnit,
         isCrossBorder: crossBorder,
+        config,
+        routeRate,
       });
 
       const load = await prisma.load.create({
@@ -658,7 +899,9 @@ router.post(
           baseRate: pricing.baseRate,
           marginPercent: pricing.marginPercent,
           marginAmount: pricing.marginAmount,
+          rateWithProfit: pricing.rateWithProfit,
           platformFee: pricing.platformFee,
+          feeRangeKm: pricing.feeRangeKm,
           driverPayout: pricing.driverPayout,
         },
       });
@@ -668,12 +911,16 @@ router.post(
         title: load.title,
         region: load.region,
         currency: load.currency,
+        distanceValue: load.distanceValue,
+        distanceUnit: load.distanceUnit,
         isCrossBorder: load.isCrossBorder,
         status: load.status,
         baseRate: load.baseRate,
         rateWithProfit: pricing.rateWithProfit,
         marginPercent: pricing.marginPercent,
         marginAmount: pricing.marginAmount,
+        platformFee: pricing.platformFee,
+        feeRangeKm: pricing.feeRangeKm,
       });
     } catch (_err) {
       res.status(400).json({ error: "Could not create load" });
@@ -697,19 +944,17 @@ router.get("/loads", requireAuth, async (req, res) => {
       if (mine === "true") where.driverId = req.user.id;
       else where.status = "AVAILABLE";
     } else if (req.user.role === "TRUCK_OWNER") {
-      if (mine === "true") where.truckOwnerId = req.user.id;
-      else where.status = { in: ["AVAILABLE", "ACCEPTED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"] };
+      if (mine === "true") {
+        where.OR = [{ truckOwnerId: req.user.id }, { truck: { ownerId: req.user.id } }];
+      } else {
+        where.status = { in: ["AVAILABLE", "ACCEPTED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"] };
+      }
     }
 
     const loads = await prisma.load.findMany({
       where,
       orderBy: [{ scheduledDate: "asc" }, { createdAt: "desc" }],
-      include: {
-        driver: {
-          select: { id: true, fullName: true, locationShared: true, lastLat: true, lastLng: true, lastLocAt: true },
-        },
-        invoice: true,
-      },
+      include: loadIncludes,
     });
 
     res.json(loads.map((l) => shapeLoadForRole(l, req.user.role)));
@@ -722,12 +967,7 @@ router.get("/loads/:id", requireAuth, async (req, res) => {
   try {
     const load = await prisma.load.findUnique({
       where: { id: req.params.id },
-      include: {
-        driver: {
-          select: { id: true, fullName: true, locationShared: true, lastLat: true, lastLng: true, lastLocAt: true },
-        },
-        invoice: true,
-      },
+      include: loadIncludes,
     });
 
     if (!load) {
@@ -843,8 +1083,19 @@ router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
       return res.status(409).json(errPayload);
     }
 
-    const assignedDriverId = req.user.role === "DRIVER" ? req.user.id : req.body.driverId || req.user.id;
+    let selectedTruck = null;
+    if (req.user.role === "TRUCK_OWNER" && req.body?.truckId) {
+      selectedTruck = await prisma.truck.findFirst({
+        where: { id: String(req.body.truckId), ownerId: req.user.id },
+      });
+      if (!selectedTruck) {
+        return res.status(400).json({ error: "Selected truck not found for this owner" });
+      }
+    }
+
+    const assignedDriverId = req.user.role === "DRIVER" ? req.user.id : req.body?.driverId || req.user.id;
     const assignedOwnerId = req.user.role === "TRUCK_OWNER" ? req.user.id : null;
+    const assignedTruckId = selectedTruck ? selectedTruck.id : null;
 
     const updated = await prisma.$transaction(async (tx) => {
       const claimResult = await tx.load.updateMany({
@@ -858,6 +1109,7 @@ router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
           paymentStatus: "HELD",
           driverId: assignedDriverId,
           truckOwnerId: assignedOwnerId,
+          truckId: assignedTruckId,
           acceptedAt: new Date(),
         },
       });
@@ -866,7 +1118,14 @@ router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
         return null;
       }
 
-      return tx.load.findUnique({ where: { id: existing.id } });
+      if (assignedTruckId) {
+        await tx.truck.update({
+          where: { id: assignedTruckId },
+          data: { status: "ON_LOAD" },
+        });
+      }
+
+      return tx.load.findUnique({ where: { id: existing.id }, include: loadIncludes });
     });
 
     if (!updated) {
@@ -875,8 +1134,13 @@ router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
       return res.status(409).json(errPayload);
     }
 
-    await postStageAlert(updated.id, req.user.id, `Order ACCEPTED by ${req.user.fullName}. Payment HELD.`);
-    await logAudit(req.user.id, "ACCEPT_LOAD", "LOAD", updated.id);
+    const truckNote = selectedTruck ? ` [Truck: ${selectedTruck.truckNumber}]` : "";
+    await postStageAlert(
+      updated.id,
+      req.user.id,
+      `Order ACCEPTED by ${req.user.fullName}${truckNote}. Payment HELD.`
+    );
+    await logAudit(req.user.id, "ACCEPT_LOAD", "LOAD", updated.id, truckNote.trim());
 
     const okPayload = { id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus };
     saveIdempotencyRecord(idemKey, 200, okPayload);
@@ -940,7 +1204,7 @@ router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
             ((Number(freshLoad.baseRate || 0) * Number(freshLoad.marginPercent || 0)) / 100).toFixed(2)
         );
         const invoiceTotalWithProfit = Number((Number(freshLoad.baseRate || 0) + marginAmount).toFixed(2));
-        const fee = Number(freshLoad.platformFee ?? 5);
+        const fee = Number(freshLoad.platformFee ?? 2);
 
         await tx.invoice.upsert({
           where: { loadId: freshLoad.id },
@@ -957,6 +1221,20 @@ router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
             platformFee: fee,
           },
         });
+
+        if (freshLoad.truckId) {
+          const addKm = toKm(freshLoad.distanceValue, freshLoad.distanceUnit);
+          const truck = await tx.truck.findUnique({ where: { id: freshLoad.truckId } });
+          if (truck) {
+            await tx.truck.update({
+              where: { id: truck.id },
+              data: {
+                status: "AVAILABLE",
+                odometerKm: Number((Number(truck.odometerKm || 0) + addKm).toFixed(2)),
+              },
+            });
+          }
+        }
       }
 
       return freshLoad;
@@ -982,6 +1260,196 @@ router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
     res.json(okPayload);
   } catch (_err) {
     res.status(500).json({ error: "Failed to progress status" });
+  }
+});
+
+// Truck Owner Fleet & Overview Endpoints
+router.get("/trucks", requireAuth, allowRoles("TRUCK_OWNER", "SUPER_ADMIN"), async (req, res) => {
+  try {
+    const where = req.user.role === "SUPER_ADMIN" && req.query.ownerId ? { ownerId: String(req.query.ownerId) } : { ownerId: req.user.id };
+    const trucks = await prisma.truck.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: {
+        loads: {
+          orderBy: { createdAt: "desc" },
+          include: loadIncludes,
+        },
+      },
+    });
+
+    res.json(
+      trucks.map((t) => ({
+        ...t,
+        loads: t.loads.map((l) => shapeLoadForRole(l, req.user.role)),
+      }))
+    );
+  } catch (_err) {
+    res.status(500).json({ error: "Failed to fetch trucks" });
+  }
+});
+
+router.post("/trucks", requireAuth, allowRoles("TRUCK_OWNER"), requireVerifiedUser, async (req, res) => {
+  try {
+    const { truckNumber, truckType, status, driverName, driverPhone, odometerKm, notes } = req.body || {};
+    const cleanNum = String(truckNumber || "").trim().toUpperCase();
+    if (!cleanNum || cleanNum.length < 2) {
+      return res.status(400).json({ error: "Truck number is required" });
+    }
+
+    const chosenType = VALID_TRUCK_TYPES.includes(truckType) ? truckType : "DRY_VAN";
+    const chosenStatus = VALID_TRUCK_STATUSES.includes(status) ? status : "AVAILABLE";
+    const odo = Number(odometerKm);
+
+    const created = await prisma.truck.create({
+      data: {
+        ownerId: req.user.id,
+        truckNumber: cleanNum,
+        truckType: chosenType,
+        status: chosenStatus,
+        driverName: driverName ? String(driverName).trim() : null,
+        driverPhone: driverPhone ? String(driverPhone).trim() : null,
+        odometerKm: Number.isFinite(odo) && odo >= 0 ? Number(odo.toFixed(2)) : 0,
+        notes: notes ? String(notes).trim() : null,
+      },
+    });
+
+    await logAudit(req.user.id, "CREATE_TRUCK", "TRUCK", created.id, created.truckNumber);
+    res.status(201).json(created);
+  } catch (_err) {
+    res.status(400).json({ error: "Failed to add truck" });
+  }
+});
+
+router.patch("/trucks/:id", requireAuth, allowRoles("TRUCK_OWNER"), async (req, res) => {
+  try {
+    const existing = await prisma.truck.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ error: "Truck not found" });
+    if (existing.ownerId !== req.user.id) return res.status(403).json({ error: "Not your truck" });
+
+    const data = {};
+    if (req.body.truckNumber !== undefined && String(req.body.truckNumber).trim()) {
+      data.truckNumber = String(req.body.truckNumber).trim().toUpperCase();
+    }
+    if (req.body.truckType !== undefined && VALID_TRUCK_TYPES.includes(req.body.truckType)) {
+      data.truckType = req.body.truckType;
+    }
+    if (req.body.status !== undefined && VALID_TRUCK_STATUSES.includes(req.body.status)) {
+      data.status = req.body.status;
+    }
+    if (req.body.driverName !== undefined) {
+      data.driverName = String(req.body.driverName).trim() || null;
+    }
+    if (req.body.driverPhone !== undefined) {
+      data.driverPhone = String(req.body.driverPhone).trim() || null;
+    }
+    if (req.body.odometerKm !== undefined) {
+      const odo = Number(req.body.odometerKm);
+      if (Number.isFinite(odo) && odo >= 0) data.odometerKm = Number(odo.toFixed(2));
+    }
+    if (req.body.notes !== undefined) {
+      data.notes = String(req.body.notes).trim() || null;
+    }
+
+    const updated = await prisma.truck.update({ where: { id: existing.id }, data });
+    await logAudit(req.user.id, "UPDATE_TRUCK", "TRUCK", updated.id, updated.truckNumber);
+    res.json(updated);
+  } catch (_err) {
+    res.status(400).json({ error: "Failed to update truck" });
+  }
+});
+
+router.get("/owner/overview", requireAuth, allowRoles("TRUCK_OWNER"), async (req, res) => {
+  try {
+    const month = String(req.query.month || new Date().toISOString().slice(0, 7));
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      return res.status(400).json({ error: "Invalid month format. Use YYYY-MM" });
+    }
+
+    const trucks = await prisma.truck.findMany({
+      where: { ownerId: req.user.id },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const ownerLoadsRaw = await prisma.load.findMany({
+      where: {
+        OR: [{ truckOwnerId: req.user.id }, { truck: { ownerId: req.user.id } }],
+      },
+      orderBy: { createdAt: "desc" },
+      include: loadIncludes,
+    });
+
+    const orders = ownerLoadsRaw.map((l) => shapeLoadForRole(l, "TRUCK_OWNER"));
+
+    const totalKm = Number(orders.reduce((sum, o) => sum + Number(o.distanceKm || 0), 0).toFixed(2));
+    const deliveredOrders = orders.filter((o) => o.status === "DELIVERED");
+    const activeOrders = orders.filter((o) => ["ACCEPTED", "PICKED_UP", "IN_TRANSIT"].includes(o.status));
+    const crossBorderOrders = orders.filter((o) => o.isCrossBorder);
+    const returnOrders = orders.filter((o) => o.isReturnLoad);
+    const cancelledOrders = orders.filter((o) => o.status === "CANCELLED");
+
+    const deliveredKm = Number(
+      deliveredOrders.reduce((sum, o) => sum + Number(o.distanceKm || 0), 0).toFixed(2)
+    );
+    const activeKm = Number(
+      activeOrders.reduce((sum, o) => sum + Number(o.distanceKm || 0), 0).toFixed(2)
+    );
+
+    const monthOrders = orders.filter((o) => {
+      const dt = new Date(o.deliveredAt || o.createdAt);
+      const ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
+      return ym === month;
+    });
+
+    const monthDelivered = monthOrders.filter((o) => o.status === "DELIVERED");
+    const monthKm = Number(
+      monthOrders.reduce((sum, o) => sum + Number(o.distanceKm || 0), 0).toFixed(2)
+    );
+    const monthDeliveredKm = Number(
+      monthDelivered.reduce((sum, o) => sum + Number(o.distanceKm || 0), 0).toFixed(2)
+    );
+    const monthGrossFare = Number(
+      monthDelivered.reduce((sum, o) => sum + Number(o.totalFare ?? o.baseRate ?? 0), 0).toFixed(2)
+    );
+    const monthFees = Number(
+      monthDelivered.reduce((sum, o) => sum + Number(o.driverOrderFee ?? 0), 0).toFixed(2)
+    );
+    const monthNetPayout = Number(
+      monthDelivered.reduce((sum, o) => sum + Number(o.estimatedPayout ?? 0), 0).toFixed(2)
+    );
+
+    res.json({
+      month,
+      trucksCount: trucks.length,
+      trucks,
+      kmSummary: {
+        totalKm,
+        deliveredKm,
+        activeKm,
+      },
+      orderBreakdown: {
+        totalCount: orders.length,
+        deliveredCount: deliveredOrders.length,
+        activeCount: activeOrders.length,
+        crossBorderCount: crossBorderOrders.length,
+        returnCount: returnOrders.length,
+        cancelledCount: cancelledOrders.length,
+      },
+      monthlyStatement: {
+        month,
+        totalOrders: monthOrders.length,
+        deliveredOrders: monthDelivered.length,
+        totalKm: monthKm,
+        deliveredKm: monthDeliveredKm,
+        grossFare: monthGrossFare,
+        totalFees: monthFees,
+        netPayout: monthNetPayout,
+        orders: monthOrders,
+      },
+      orders,
+    });
+  } catch (_err) {
+    res.status(500).json({ error: "Failed to load owner overview" });
   }
 });
 
@@ -1091,28 +1559,154 @@ router.get("/ledger/monthly", requireAuth, async (req, res) => {
         )
         .toFixed(2)
     );
-    const flatFeesSum = Number((delivered.length * 5).toFixed(2));
+    const feesSum = Number(
+      delivered.reduce((s, l) => s + Number(l.platformFee ?? 2), 0).toFixed(2)
+    );
     const driverPayoutsSum = Number(
       delivered.reduce((s, l) => s + Number(l.driverPayout ?? l.baseRate ?? 0), 0).toFixed(2)
+    );
+    const deliveredKm = Number(
+      delivered.reduce((s, l) => s + toKm(l.distanceValue, l.distanceUnit), 0).toFixed(2)
     );
 
     const summary = {
       month,
       totalLoads: loads.length,
       deliveredLoads: delivered.length,
+      deliveredKm,
       grossVolume: Number(delivered.reduce((s, l) => s + Number(l.baseRate || 0), 0).toFixed(2)),
       totalDriverPayouts: driverPayoutsSum,
       platformMarginEarned: marginSum,
-      platformFlatFeesEarned: flatFeesSum,
+      platformFlatFeesEarned: feesSum,
     };
 
     if (req.user.role === "SUPER_ADMIN") {
-      summary.netPlatformRevenue = Number((marginSum + flatFeesSum).toFixed(2));
+      summary.netPlatformRevenue = Number((marginSum + feesSum).toFixed(2));
     }
 
     res.json(summary);
   } catch (_err) {
     res.status(500).json({ error: "Failed to fetch ledger" });
+  }
+});
+
+// Admin pricing, oil/fuel rate, distance fee range & route rates
+router.get("/admin/pricing", requireAuth, allowRoles("SUPER_ADMIN"), async (_req, res) => {
+  try {
+    const config = await getActivePricingConfig();
+    const routeRates = await prisma.routeRate.findMany({ orderBy: { createdAt: "desc" } });
+    res.json({ config, routeRates });
+  } catch (_err) {
+    res.status(500).json({ error: "Failed to fetch pricing configuration" });
+  }
+});
+
+router.put("/admin/pricing", requireAuth, allowRoles("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const numOr = (val, fallback, min = -100000, max = 1000000) => {
+      if (val === undefined || val === null || val === "") return fallback;
+      const n = Number(val);
+      if (!Number.isFinite(n) || n < min || n > max) return null;
+      return Number(n.toFixed(4));
+    };
+
+    const current = await getActivePricingConfig();
+    const updatedFields = {
+      shipperMarginPct: numOr(body.shipperMarginPct, current.shipperMarginPct, 0, 100),
+      brokerMarginPct: numOr(body.brokerMarginPct, current.brokerMarginPct, 0, 100),
+      feeThresholdKm: numOr(body.feeThresholdKm, current.feeThresholdKm, 1, 50000),
+      shortRangeFee: numOr(body.shortRangeFee, current.shortRangeFee, 0, 100000),
+      longRangeFee: numOr(body.longRangeFee, current.longRangeFee, 0, 100000),
+      baseFuelPrice: numOr(body.baseFuelPrice, current.baseFuelPrice, 0.01, 100000),
+      currentFuelPrice: numOr(body.currentFuelPrice, current.currentFuelPrice, 0, 100000),
+      fuelAdjustmentPerPct: numOr(body.fuelAdjustmentPerPct, current.fuelAdjustmentPerPct, 0, 100),
+      boxRatePerMile: numOr(body.boxRatePerMile, current.boxRatePerMile, 0.01, 100000),
+      dryVanRatePerMile: numOr(body.dryVanRatePerMile, current.dryVanRatePerMile, 0.01, 100000),
+      reeferRatePerMile: numOr(body.reeferRatePerMile, current.reeferRatePerMile, 0.01, 100000),
+      flatbedRatePerMile: numOr(body.flatbedRatePerMile, current.flatbedRatePerMile, 0.01, 100000),
+      largeRatePerMile: numOr(body.largeRatePerMile, current.largeRatePerMile, 0.01, 100000),
+      crossBorderSurcharge: numOr(body.crossBorderSurcharge, current.crossBorderSurcharge, 0, 100000),
+    };
+
+    if (Object.values(updatedFields).some((v) => v === null)) {
+      return res.status(400).json({ error: "Invalid numeric values in pricing configuration" });
+    }
+
+    const saved = await prisma.pricingConfig.upsert({
+      where: { id: "default" },
+      update: updatedFields,
+      create: { id: "default", ...updatedFields },
+    });
+
+    await logAudit(
+      req.user.id,
+      "UPDATE_PRICING_CONFIG",
+      "PRICING_CONFIG",
+      "default",
+      `Fuel: ${saved.currentFuelPrice} (base ${saved.baseFuelPrice}), FeeRange: <=${saved.feeThresholdKm}km:${saved.shortRangeFee} / >${saved.feeThresholdKm}km:${saved.longRangeFee}`
+    );
+
+    res.json({ config: saved });
+  } catch (_err) {
+    res.status(500).json({ error: "Failed to update pricing configuration" });
+  }
+});
+
+router.post("/admin/route-rates", requireAuth, allowRoles("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const pNorm = normalizeLocKey(req.body?.pickupLocation);
+    const dNorm = normalizeLocKey(req.body?.deliveryLocation);
+    if (!pNorm || !dNorm) {
+      return res.status(400).json({ error: "Pickup and delivery locations are required" });
+    }
+
+    const distKm =
+      req.body?.distanceKm !== undefined && req.body?.distanceKm !== "" && Number(req.body.distanceKm) > 0
+        ? Number(Number(req.body.distanceKm).toFixed(2))
+        : null;
+    const rateVal = Number(req.body?.fixedOrAdjRate || 0);
+    if (!Number.isFinite(rateVal)) {
+      return res.status(400).json({ error: "Invalid rate amount" });
+    }
+
+    const saved = await prisma.routeRate.upsert({
+      where: {
+        pickupLocation_deliveryLocation: {
+          pickupLocation: pNorm,
+          deliveryLocation: dNorm,
+        },
+      },
+      update: {
+        region: req.body?.region ? String(req.body.region).trim() : null,
+        distanceKm: distKm,
+        fixedOrAdjRate: Number(rateVal.toFixed(2)),
+        isFixedRate: Boolean(req.body?.isFixedRate),
+      },
+      create: {
+        pickupLocation: pNorm,
+        deliveryLocation: dNorm,
+        region: req.body?.region ? String(req.body.region).trim() : null,
+        distanceKm: distKm,
+        fixedOrAdjRate: Number(rateVal.toFixed(2)),
+        isFixedRate: Boolean(req.body?.isFixedRate),
+      },
+    });
+
+    await logAudit(req.user.id, "UPSERT_ROUTE_RATE", "ROUTE_RATE", saved.id, `${pNorm} -> ${dNorm}`);
+    res.status(201).json(saved);
+  } catch (_err) {
+    res.status(400).json({ error: "Failed to save route rate" });
+  }
+});
+
+router.delete("/admin/route-rates/:id", requireAuth, allowRoles("SUPER_ADMIN"), async (req, res) => {
+  try {
+    await prisma.routeRate.delete({ where: { id: req.params.id } });
+    await logAudit(req.user.id, "DELETE_ROUTE_RATE", "ROUTE_RATE", req.params.id);
+    res.json({ deleted: true, id: req.params.id });
+  } catch (_err) {
+    res.status(400).json({ error: "Failed to delete route rate" });
   }
 });
 
