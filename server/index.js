@@ -35,20 +35,32 @@ const limiter = rateLimit({
 });
 app.use("/api", limiter);
 
-// خود بخود درست public فولڈر ڈھونڈنے کا طریقہ
+// 1. تمام ممکنہ راستوں پر public ڈھونڈنا
 const candidatePublicDirs = [
   path.join(__dirname, "../public"),
   path.join(__dirname, "public"),
   path.resolve(process.cwd(), "public"),
   path.resolve(process.cwd(), "../public"),
 ];
+
 const publicDir =
   candidatePublicDirs.find((dir) => fs.existsSync(path.join(dir, "index.html"))) ||
   path.join(__dirname, "../public");
 
-app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
+// 2. uploads اور static فائلیں سرو کرنا
+const candidateUploadDirs = [
+  path.join(__dirname, "../uploads"),
+  path.join(__dirname, "uploads"),
+  path.resolve(process.cwd(), "uploads"),
+];
+const uploadStaticDir =
+  candidateUploadDirs.find((dir) => fs.existsSync(dir)) ||
+  path.join(__dirname, "../uploads");
+
+app.use("/uploads", express.static(uploadStaticDir));
 app.use(express.static(publicDir));
 
+// 3. مین پیج ("/") کے لیے محفوظ سرو
 app.get("/", (_req, res, next) => {
   const indexPath = path.join(publicDir, "index.html");
   if (!fs.existsSync(indexPath)) {
@@ -65,7 +77,12 @@ app.get("/", (_req, res, next) => {
 });
 
 app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, service: "truck-live-server", publicDir });
+  res.json({
+    ok: true,
+    service: "truck-live-server",
+    publicDir,
+    hasIndexHtml: fs.existsSync(path.join(publicDir, "index.html")),
+  });
 });
 
 app.use("/api", systemRoutes);
