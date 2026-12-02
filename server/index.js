@@ -34,9 +34,15 @@ const limiter = rateLimit({
 });
 app.use("/api", limiter);
 
+const publicDir = path.join(__dirname, "../public");
+
 // نوٹ: یقینی بنائیں کہ routes/system.js میں بھی یہی uploadDir استعمال ہو رہا ہو
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
-app.use(express.static(path.join(__dirname, "public")));
+app.use(express.static(publicDir));
+
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(publicDir, "index.html"));
+});
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, service: "truck-live-server" });
