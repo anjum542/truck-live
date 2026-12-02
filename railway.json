@@ -4,6 +4,6 @@
     "builder": "NIXPACKS"
   },
   "deploy": {
-    "startCommand": "cd server && npx prisma db push && npm start"
+    "startCommand": "node server/index.js"
   }
 }
