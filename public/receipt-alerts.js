@@ -252,6 +252,7 @@ function logout() {
   localStorage.removeItem("tg_user");
   byId("workspace")?.classList.add("hidden");
   byId("truck-owner-portal")?.classList.add("hidden");
+  byId("post-load-card")?.classList.add("hidden");
   byId("chat-card")?.classList.add("hidden");
   byId("accept-alert-banner")?.classList.add("hidden");
   byId("auth-section")?.classList.remove("hidden");
@@ -274,8 +275,11 @@ function renderSession() {
     byId("active-user-name").textContent = `${currentUser.fullName}${comp}`;
   }
 
+  // Strictly only DIRECT_SHIPPER & BROKER get the Post Load auto-rate section
   const isShipperOrBroker = ["DIRECT_SHIPPER", "BROKER"].includes(currentUser.role);
   byId("post-load-card")?.classList.toggle("hidden", !isShipperOrBroker);
+
+  // Truck Owner portal has zero auto-rate sections
   byId("truck-owner-portal")?.classList.toggle("hidden", currentUser.role !== "TRUCK_OWNER");
 
   const locBtn = byId("loc-toggle-btn");
@@ -298,7 +302,9 @@ function renderSession() {
   startLiveSync();
 }
 
+// Auto rate calculation ONLY during Shipper / Broker load posting
 async function previewAutoQuote() {
+  if (!currentUser || !["DIRECT_SHIPPER", "BROKER"].includes(currentUser.role)) return;
   const box = byId("auto-rate-preview");
   if (!box || !token) return;
 
@@ -306,7 +312,7 @@ async function previewAutoQuote() {
   const deliveryLocation = (byId("l-delivery")?.value || "").trim();
   if (!pickupLocation || !deliveryLocation) {
     box.innerHTML =
-      "Enter pickup and delivery locations to calculate location-to-location &amp; fuel-adjusted rate automatically.";
+      "Enter pickup and delivery locations to auto-calculate rate before posting.";
     return;
   }
 
@@ -329,16 +335,14 @@ async function previewAutoQuote() {
   const fuelSign = q.fuelDeltaPct > 0 ? "+" : "";
   box.innerHTML = `
     <div>
-      <strong>Auto Location-to-Location Rate:</strong>
-      <span style="color:#38bdf8;"><strong>${escapeHtml(q.currency)} ${Number(q.baseRate || 0).toFixed(2)}</strong></span>
-      | <strong>Rate w/ Margin (${escapeHtml(q.marginPercent)}%):</strong>
+      <strong>Auto Calculated Rate for Post:</strong>
       <span style="color:#fb923c;"><strong>${escapeHtml(q.currency)} ${Number(q.rateWithProfit || 0).toFixed(2)}</strong></span>
-      | <strong>Distance:</strong> ${escapeHtml(q.distanceValue)} ${escapeHtml(q.distanceUnit)} (${escapeHtml(q.distanceKm)} KM)
+      (Base: ${escapeHtml(q.currency)} ${Number(q.baseRate || 0).toFixed(2)} | Margin: ${escapeHtml(q.marginPercent)}%)
     </div>
     <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
-      Oil/Fuel Rate: <strong>${escapeHtml(q.currentFuelPrice)}</strong> (Base: ${escapeHtml(q.baseFuelPrice)}, ${fuelSign}${escapeHtml(q.fuelDeltaPct)}%) |
-      Range Fee (${escapeHtml(q.distanceKm)} KM vs &le;${escapeHtml(q.feeRangeKm)} KM): <strong>${escapeHtml(q.currency)} ${Number(q.platformFee || 0).toFixed(2)}</strong>
-      ${q.routeRateApplied ? "| <strong>Custom Route Rate Applied</strong>" : ""}
+      Route: <strong>${escapeHtml(pickupLocation)}</strong> &rarr; <strong>${escapeHtml(deliveryLocation)}</strong> |
+      Distance: <strong>${escapeHtml(q.distanceValue)} ${escapeHtml(q.distanceUnit)}</strong> (${escapeHtml(q.distanceKm)} KM) |
+      Fuel: <strong>${escapeHtml(q.currentFuelPrice)}</strong> (Base ${escapeHtml(q.baseFuelPrice)}, ${fuelSign}${escapeHtml(q.fuelDeltaPct)}%)
     </div>
   `;
 }
@@ -382,6 +386,10 @@ async function toggleLocation() {
 }
 
 async function createLoad() {
+  if (!currentUser || !["DIRECT_SHIPPER", "BROKER"].includes(currentUser.role)) {
+    return alert("Only Shipper or Broker can post a load.");
+  }
+
   const res = await apiFetch("/api/loads", {
     method: "POST",
     headers: headers(true),
@@ -522,7 +530,8 @@ function renderOwnerOrdersTable() {
           Orders: <strong>${escapeHtml(ms.totalOrders ?? 0)}</strong> |
           Delivered: <strong>${escapeHtml(ms.deliveredOrders ?? 0)}</strong> |
           Month KM: <strong>${escapeHtml(ms.totalKm ?? 0)} KM</strong> (Delivered: ${escapeHtml(ms.deliveredKm ?? 0)} KM) |
-          Net Payout: <strong style="color:#34d399;">${escapeHtml(ms.netPayout ?? 0)}</strong> (Fees: ${escapeHtml(ms.totalFees ?? 0)})
+          Your Payout: <strong style="color:#34d399;">${escapeHtml(ms.netPayout ?? 0)}</strong> |
+          Platform Fee: <strong>${escapeHtml(ms.totalFees ?? 0)}</strong>
         </div>`
       : "";
 
@@ -538,15 +547,21 @@ function renderOwnerOrdersTable() {
         o.isReturnLoad ? "Return Load" : "Standard",
       ].join(", ");
 
+      const payoutVal = Number(o.estimatedPayout ?? o.baseRate ?? 0).toFixed(2);
+      const feeVal = Number(o.driverOrderFee ?? 0).toFixed(2);
+
       return `
         <tr>
           <td><strong>${escapeHtml(o.title)}</strong><br/><span style="font-size:11px; color:#94a3b8;">${escapeHtml(orderTypeTags)}</span></td>
           <td>${escapeHtml(o.pickupLocation)} &rarr; ${escapeHtml(o.deliveryLocation)}</td>
-          <td><strong>${escapeHtml(o.distanceKm)} KM</strong><br/><span style="font-size:11px; color:#94a3b8;">(${escapeHtml(o.distanceValue)} ${escapeHtml(o.distanceUnit)})</span></td>
+          <td><strong>${escapeHtml(o.distanceKm)} KM</strong></td>
           <td>${escapeHtml(o.truckNumber || o.truckType)}<br/><span style="font-size:11px; color:#94a3b8;">Driver: ${escapeHtml(o.driverName || "N/A")}</span></td>
           <td><span class="badge">${escapeHtml(o.status)}</span></td>
           <td><span class="badge">${escapeHtml(o.paymentStatus)}</span></td>
-          <td><strong>${escapeHtml(o.currency)} ${escapeHtml(Number(o.estimatedPayout ?? o.baseRate ?? 0).toFixed(2))}</strong><br/><span style="font-size:11px; color:#94a3b8;">Fee: ${escapeHtml(Number(o.driverOrderFee ?? 0).toFixed(2))}</span></td>
+          <td>
+            <strong style="color:#34d399;">Your Payout: ${escapeHtml(o.currency)} ${escapeHtml(payoutVal)}</strong><br/>
+            <span style="font-size:11px; color:#fb923c;">Platform Fee: ${escapeHtml(o.currency)} ${escapeHtml(feeVal)}</span>
+          </td>
           <td>
             <button type="button" class="secondary" onclick="printLoadReceipt('${escapeHtml(o.id)}')">Print</button>
           </td>
@@ -562,11 +577,11 @@ function renderOwnerOrdersTable() {
         <tr>
           <th>Order / Type</th>
           <th>Route</th>
-          <th>Distance (KM)</th>
+          <th>Distance</th>
           <th>Truck &amp; Driver</th>
           <th>Status</th>
           <th>Payment</th>
-          <th>Payout</th>
+          <th>Your Payout &amp; Fee</th>
           <th>Receipt</th>
         </tr>
       </thead>
@@ -588,7 +603,7 @@ function renderOwnerOverview() {
       <div class="route-box"><strong>Total KM:</strong> <span style="color:#38bdf8;"><strong>${escapeHtml(km.totalKm ?? 0)} KM</strong></span><br/><span style="font-size:12px; color:#94a3b8;">Delivered: ${escapeHtml(km.deliveredKm ?? 0)} KM | Active: ${escapeHtml(km.activeKm ?? 0)} KM</span></div>
       <div class="route-box"><strong>All Orders:</strong> <strong>${escapeHtml(br.totalCount ?? 0)}</strong><br/><span style="font-size:12px; color:#94a3b8;">Delivered: ${escapeHtml(br.deliveredCount ?? 0)} | Active: ${escapeHtml(br.activeCount ?? 0)}</span></div>
       <div class="route-box"><strong>Special Orders:</strong> Cross-Border: <strong>${escapeHtml(br.crossBorderCount ?? 0)}</strong> | Return: <strong>${escapeHtml(br.returnCount ?? 0)}</strong></div>
-      <div class="route-box"><strong>Month (${escapeHtml(ms.month || "")}) Payout:</strong> <span style="color:#34d399;"><strong>${escapeHtml(ms.netPayout ?? 0)}</strong></span><br/><span style="font-size:12px; color:#94a3b8;">Month KM: ${escapeHtml(ms.totalKm ?? 0)} KM | Orders: ${escapeHtml(ms.totalOrders ?? 0)}</span></div>
+      <div class="route-box"><strong>Month (${escapeHtml(ms.month || "")}) Payout:</strong> <span style="color:#34d399;"><strong>${escapeHtml(ms.netPayout ?? 0)}</strong></span><br/><span style="font-size:12px; color:#94a3b8;">Month KM: ${escapeHtml(ms.totalKm ?? 0)} KM | Fee: ${escapeHtml(ms.totalFees ?? 0)}</span></div>
     `;
   }
 
@@ -596,7 +611,7 @@ function renderOwnerOverview() {
   const trucks = ownerOverview.trucks || [];
   if (trucksEl) {
     if (!trucks.length) {
-      trucksEl.innerHTML = "<p style='color:#94a3b8;'>No trucks added yet. Add a truck above to start managing fleet, drivers, and loads.</p>";
+      trucksEl.innerHTML = "<p style='color:#94a3b8;'>No trucks added yet. Add a truck above to manage your fleet and drivers.</p>";
     } else {
       trucksEl.innerHTML = trucks
         .map((t) => {
@@ -659,7 +674,7 @@ function printOwnerMonthlyStatement() {
           <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.pickupLocation)} -> ${escapeHtml(o.deliveryLocation)}</td>
           <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.distanceKm)} KM</td>
           <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.status)} / ${escapeHtml(o.paymentStatus)}</td>
-          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.currency)} ${escapeHtml(Number(o.estimatedPayout ?? o.baseRate ?? 0).toFixed(2))}</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">Payout: ${escapeHtml(o.currency)} ${escapeHtml(Number(o.estimatedPayout ?? o.baseRate ?? 0).toFixed(2))} (Fee: ${escapeHtml(Number(o.driverOrderFee ?? 0).toFixed(2))})</td>
         </tr>
       `
     )
@@ -685,8 +700,8 @@ function printOwnerMonthlyStatement() {
     <strong>Total Orders:</strong> ${escapeHtml(ms.totalOrders ?? 0)} |
     <strong>Delivered:</strong> ${escapeHtml(ms.deliveredOrders ?? 0)} |
     <strong>Month KM:</strong> ${escapeHtml(ms.totalKm ?? 0)} KM |
-    <strong>Net Payout:</strong> ${escapeHtml(ms.netPayout ?? 0)} |
-    <strong>Range Fees:</strong> ${escapeHtml(ms.totalFees ?? 0)}
+    <strong>Your Payout:</strong> ${escapeHtml(ms.netPayout ?? 0)} |
+    <strong>Platform Fee:</strong> ${escapeHtml(ms.totalFees ?? 0)}
   </p>
   <table>
     <thead>
@@ -695,7 +710,7 @@ function printOwnerMonthlyStatement() {
         <th>Route</th>
         <th>Distance</th>
         <th>Status / Pay</th>
-        <th>Payout</th>
+        <th>Payout &amp; Fee</th>
       </tr>
     </thead>
     <tbody>${rowsHtml}</tbody>
@@ -726,7 +741,7 @@ function printOwnerOrdersReport() {
           <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.distanceKm)} KM</td>
           <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.truckNumber || o.truckType)} (${escapeHtml(o.driverName || "N/A")})</td>
           <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.status)} (${escapeHtml(o.paymentStatus)})</td>
-          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.currency)} ${escapeHtml(Number(o.estimatedPayout ?? o.baseRate ?? 0).toFixed(2))}</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">Payout: ${escapeHtml(o.currency)} ${escapeHtml(Number(o.estimatedPayout ?? o.baseRate ?? 0).toFixed(2))} | Fee: ${escapeHtml(Number(o.driverOrderFee ?? 0).toFixed(2))}</td>
         </tr>
       `
     )
@@ -755,7 +770,7 @@ function printOwnerOrdersReport() {
         <th>Distance</th>
         <th>Truck &amp; Driver</th>
         <th>Status</th>
-        <th>Payout</th>
+        <th>Payout &amp; Fee</th>
       </tr>
     </thead>
     <tbody>${rowsHtml}</tbody>
@@ -773,6 +788,7 @@ function printOwnerOrdersReport() {
   setTimeout(() => win.print(), 200);
 }
 
+// Acceptor (DRIVER / TRUCK_OWNER) sees ONLY their payout & platform fee
 function getRoleFinanceSummary(load, role) {
   const base = Number(load.baseRate || 0);
   const currency = load.currency || "USD";
@@ -792,12 +808,11 @@ function getRoleFinanceSummary(load, role) {
           : Math.max(0, base - fee);
 
     return {
-      text: `Base Rate: ${currency} ${base.toFixed(2)} | Range Fee: ${currency} ${fee.toFixed(2)} | Estimated Payout: ${currency} ${payout.toFixed(2)}`,
+      text: `Your Amount (Payout): ${currency} ${payout.toFixed(2)} | Platform Fee: ${currency} ${fee.toFixed(2)}`,
       html: `
-        <div style="font-size:12px; color:#38bdf8; margin-top:4px;">
-          Base Rate: <strong>${escapeHtml(currency)} ${base.toFixed(2)}</strong> |
-          Range Fee: <strong>${escapeHtml(currency)} ${fee.toFixed(2)}</strong> |
-          Estimated Payout: <strong>${escapeHtml(currency)} ${payout.toFixed(2)}</strong>
+        <div style="font-size:13px; color:#34d399; margin-top:4px;">
+          <strong>Your Amount (Payout): ${escapeHtml(currency)} ${payout.toFixed(2)}</strong> |
+          <span style="color:#fb923c;"><strong>Platform Fee: ${escapeHtml(currency)} ${fee.toFixed(2)}</strong></span>
         </div>
       `,
     };
@@ -817,11 +832,11 @@ function getRoleFinanceSummary(load, role) {
     const rateWithProfit = Number((base + profit5).toFixed(2));
 
     return {
-      text: `Platform Profit (${ratePct}%): ${currency} ${profit5.toFixed(2)} | Rate w/ Platform Profit: ${currency} ${rateWithProfit.toFixed(2)}`,
+      text: `Platform Profit (${ratePct}%): ${currency} ${profit5.toFixed(2)} | Total Rate: ${currency} ${rateWithProfit.toFixed(2)}`,
       html: `
         <div style="font-size:12px; color:#fb923c; margin-top:4px;">
           Platform Profit (${escapeHtml(ratePct)}%): <strong>${escapeHtml(currency)} ${profit5.toFixed(2)}</strong> |
-          Rate w/ Platform Profit: <strong>${escapeHtml(currency)} ${rateWithProfit.toFixed(2)}</strong>
+          Total Rate: <strong>${escapeHtml(currency)} ${rateWithProfit.toFixed(2)}</strong>
         </div>
       `,
     };
@@ -841,11 +856,11 @@ function getRoleFinanceSummary(load, role) {
     const shipperTotal = Number((base + profit10).toFixed(2));
 
     return {
-      text: `Platform Profit (${ratePct}%): ${currency} ${profit10.toFixed(2)} | Shipper Total Rate: ${currency} ${shipperTotal.toFixed(2)}`,
+      text: `Platform Profit (${ratePct}%): ${currency} ${profit10.toFixed(2)} | Total Rate: ${currency} ${shipperTotal.toFixed(2)}`,
       html: `
         <div style="font-size:12px; color:#fb923c; margin-top:4px;">
           Platform Profit (${escapeHtml(ratePct)}%): <strong>${escapeHtml(currency)} ${profit10.toFixed(2)}</strong> |
-          Shipper Total Rate: <strong>${escapeHtml(currency)} ${shipperTotal.toFixed(2)}</strong>
+          Total Rate: <strong>${escapeHtml(currency)} ${shipperTotal.toFixed(2)}</strong>
         </div>
       `,
     };
@@ -872,6 +887,12 @@ function buildLoadReceiptHtml(load) {
   const invoiceBlock = load.invoice
     ? `<div class="row"><strong>Invoice / Bill No:</strong> ${escapeHtml(load.invoice.invoiceNumber)} | <strong>Invoice Total:</strong> ${escapeHtml(load.currency || "USD")} ${escapeHtml(load.invoice.totalAmount)}</div>`
     : `<div class="row"><strong>Invoice / Bill No:</strong> Pending / Not Issued Yet</div>`;
+
+  const billingRow =
+    role === "DRIVER" || role === "TRUCK_OWNER"
+      ? `<div class="row"><strong>${escapeHtml(fin.text)}</strong></div>`
+      : `<div class="row"><strong>Base Rate:</strong> ${escapeHtml(load.currency || "USD")} ${escapeHtml(Number(load.baseRate || 0).toFixed(2))}</div>
+         ${fin.text ? `<div class="row"><strong>Role Breakdown:</strong> ${escapeHtml(fin.text)}</div>` : ""}`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -923,9 +944,8 @@ function buildLoadReceiptHtml(load) {
 
   <div class="box">
     <h3 style="margin-top:0;">Rate &amp; Billing Summary</h3>
-    <div class="row"><strong>Base Rate:</strong> ${escapeHtml(load.currency || "USD")} ${escapeHtml(Number(load.baseRate || 0).toFixed(2))}</div>
+    ${billingRow}
     <div class="row"><strong>Payment Status:</strong> ${escapeHtml(load.paymentStatus || "UNPAID")}</div>
-    ${fin.text ? `<div class="row"><strong>Role Breakdown:</strong> ${escapeHtml(fin.text)}</div>` : ""}
     ${invoiceBlock}
   </div>
 
@@ -999,6 +1019,7 @@ async function loadLoads() {
   }
 
   const role = currentUser?.role || "";
+  const isCarrier = ["DRIVER", "TRUCK_OWNER"].includes(role);
 
   list.innerHTML = latestLoads
     .map((l) => {
@@ -1031,6 +1052,9 @@ async function loadLoads() {
         : "";
 
       const roleFinanceHtml = getRoleFinanceSummary(l, role).html;
+      const ratePart = isCarrier
+        ? ""
+        : ` | Rate: <strong>${safeCurrency} ${escapeHtml(l.baseRate)}</strong>`;
 
       const invoiceText = l.invoice
         ? `<div style="font-size:12px; color:#4ade80; margin-top:4px;">Invoice: ${escapeHtml(l.invoice.invoiceNumber)} (${safeCurrency} ${escapeHtml(l.invoice.totalAmount)})</div>`
@@ -1042,7 +1066,7 @@ async function loadLoads() {
         <button type="button" class="secondary" onclick="downloadLoadReceipt('${safeId}')">Download Receipt</button>
       `;
 
-      if (["DRIVER", "TRUCK_OWNER"].includes(role) && l.status === "AVAILABLE") {
+      if (isCarrier && l.status === "AVAILABLE") {
         actions += ` <button type="button" onclick="acceptLoad('${safeId}')">Accept Load</button>`;
       }
 
@@ -1079,8 +1103,7 @@ async function loadLoads() {
           </div>
           <div style="margin-top:6px; font-size:14px;">
             Route: <strong>${safePickup}</strong> &rarr; <strong>${safeDelivery}</strong> |
-            ${escapeHtml(l.distanceValue)} ${escapeHtml(l.distanceUnit)} (${escapeHtml(l.distanceKm ?? "")} KM) | ${escapeHtml(l.weightValue)} ${escapeHtml(l.weightUnit)} |
-            Rate: <strong>${safeCurrency} ${escapeHtml(l.baseRate)}</strong>
+            ${escapeHtml(l.distanceValue)} ${escapeHtml(l.distanceUnit)} (${escapeHtml(l.distanceKm ?? "")} KM) | ${escapeHtml(l.weightValue)} ${escapeHtml(l.weightUnit)}${ratePart}
           </div>
           <div style="margin-top:4px; font-size:13px; color:#94a3b8;">
             ${safeCompany ? `Company: <strong>${safeCompany}</strong> | ` : ""}Driver: <strong>${safeDriver}</strong> | Truck: <strong>${safeTruck}</strong> | ${escapeHtml(trackingText)}
@@ -1167,8 +1190,8 @@ function getMonthlyLedgerRows(s, role) {
   }
 
   if (role === "DRIVER" || role === "TRUCK_OWNER") {
-    rows.push(["Driver Payouts Earned", s.totalDriverPayouts ?? 0]);
-    rows.push(["Range Fees", s.platformFlatFeesEarned ?? 0]);
+    rows.push(["Your Payouts Earned", s.totalDriverPayouts ?? 0]);
+    rows.push(["Platform Fee", s.platformFlatFeesEarned ?? 0]);
   } else if (role === "BROKER") {
     rows.push(["Gross Volume", s.grossVolume ?? 0]);
     rows.push(["Platform Profit (5%)", s.platformMarginEarned ?? 0]);
@@ -1179,7 +1202,7 @@ function getMonthlyLedgerRows(s, role) {
     rows.push(["Gross Volume", s.grossVolume ?? 0]);
     rows.push(["Driver Payouts", s.totalDriverPayouts ?? 0]);
     rows.push(["Platform Margin", s.platformMarginEarned ?? 0]);
-    rows.push(["Range Fees", s.platformFlatFeesEarned ?? 0]);
+    rows.push(["Platform Fee", s.platformFlatFeesEarned ?? 0]);
     rows.push(["Net Revenue", s.netPlatformRevenue ?? 0]);
   }
   return rows;
