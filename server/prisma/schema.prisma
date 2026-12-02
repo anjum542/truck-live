@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  DIRECT_SHIPPER
+  BROKER
+  DRIVER
+  TRUCK_OWNER
+  WORKER
+  SUPER_ADMIN
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  PENDING_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+enum DocumentType {
+  DRIVERS_LICENSE
+  COMMERCIAL_LICENSE_CDL
+  VEHICLE_REGISTRATION
+  INSURANCE_CERTIFICATE
+  BUSINESS_REGISTRATION
+  COMPANY_TAX_ID
+  WORK_PERMIT_ID
+  OTHER
+}
+
+enum LoadStatus {
+  AVAILABLE
+  ACCEPTED
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  HELD
+  RELEASED
+}
+
+enum MarketRegion {
+  NA_USA_CAN
+  EUROPE_UK_NO
+  ARAB_GCC
+  AUSTRALIA
+  CHINA
+  RUSSIA
+}
+
+model User {
+  id                 String             @id @default(cuid())
+  email              String             @unique
+  passwordHash       String
+  fullName           String
+  role               UserRole
+  region             MarketRegion       @default(NA_USA_CAN)
+  isActive           Boolean            @default(true)
+  isVerified         Boolean            @default(false)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  rejectionReason    String?
+  verifiedAt         DateTime?
+  createdById        String?
+  locationShared     Boolean            @default(true)
+  lastLat            Float?
+  lastLng            Float?
+  lastLocAt          DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  shipperLoads       Load[]             @relation("ShipperLoads")
+  driverLoads        Load[]             @relation("DriverLoads")
+  ownerLoads         Load[]             @relation("OwnerLoads")
+  messages           LoadMessage[]
+  auditLogs          AuditLog[]         @relation("ActorLogs")
+  invoices           Invoice[]
+  documents          UserDocument[]
+}
+
+model UserDocument {
+  id             String             @id @default(cuid())
+  userId         String
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleAtUpload   UserRole
+  docType        DocumentType
+  documentNumber String?
+  fileUrl        String
+  fileName       String
+  status         VerificationStatus @default(PENDING)
+  reviewNote     String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+}
+
+model Load {
+  id                 String        @id @default(cuid())
+  title              String
+  cargoType          String
+  truckType          String
+  region             MarketRegion  @default(NA_USA_CAN)
+  currency           String        @default("USD")
+  distanceUnit       String        @default("miles")
+  weightUnit         String        @default("lbs")
+  weightValue        Float
+  distanceValue      Float
+
+  originCountry      String        @default("USA")
+  destinationCountry String        @default("USA")
+  isCrossBorder      Boolean       @default(false)
+  borderPoint        String?
+  customsStatus      String        @default("NOT_REQUIRED")
+
+  pickupLocation     String
+  pickupLat          Float?
+  pickupLng          Float?
+  deliveryLocation   String
+  deliveryLat        Float?
+  deliveryLng        Float?
+  scheduledDate      DateTime
+  isReturnLoad       Boolean       @default(false)
+
+  status             LoadStatus    @default(AVAILABLE)
+  paymentStatus      PaymentStatus @default(UNPAID)
+
+  baseRate           Float
+  marginPercent      Float
+  marginAmount       Float
+  rateWithProfit     Float?
+  platformFee        Float         @default(5.0)
+  driverPayout       Float
+  invoiceNumber      String?       @unique
+
+  shipperId          String
+  shipper            User          @relation("ShipperLoads", fields: [shipperId], references: [id])
+
+  driverId           String?
+  driver             User?         @relation("DriverLoads", fields: [driverId], references: [id])
+
+  truckOwnerId       String?
+  truckOwner         User?         @relation("OwnerLoads", fields: [truckOwnerId], references: [id])
+
+  acceptedAt         DateTime?
+  pickedUpAt         DateTime?
+  inTransitAt        DateTime?
+  deliveredAt        DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  messages           LoadMessage[]
+  invoice            Invoice?
+}
+
+model LoadMessage {
+  id          String   @id @default(cuid())
+  loadId      String
+  load        Load     @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  senderId    String
+  sender      User     @relation(fields: [senderId], references: [id])
+  body        String
+  fileUrl     String?
+  fileName    String?
+  isSystemMsg Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model Invoice {
+  id            String   @id @default(cuid())
+  invoiceNumber String   @unique
+  loadId        String   @unique
+  load          Load     @relation(fields: [loadId], references: [id])
+  issuedToId    String
+  issuedTo      User     @relation(fields: [issuedToId], references: [id])
+  currency      String   @default("USD")
+  totalAmount   Float
+  platformFee   Float    @default(5.0)
+  status        String   @default("ISSUED")
+  issuedAt      DateTime @default(now())
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  actor      User     @relation("ActorLogs", fields: [actorId], references: [id])
+  action     String
+  targetType String
+  targetId   String?
+  details    String?
+  createdAt  DateTime @default(now())
+}
