@@ -5,6 +5,8 @@ let currentUser = safeParseUser(localStorage.getItem("tg_user"));
 let activeChatLoadId = null;
 let latestLoads = [];
 let latestLedger = null;
+let ownerOverview = null;
+let ownerOrderFilter = "ALL";
 let previousLoadStatusMap = new Map();
 let hasLoadedInitialLoads = false;
 let livePollTimer = null;
@@ -180,6 +182,9 @@ function startLiveSync() {
   livePollTimer = setInterval(() => {
     if (token && currentUser && !document.hidden) {
       loadLoads();
+      if (currentUser.role === "TRUCK_OWNER") {
+        loadOwnerOverview();
+      }
     }
   }, 15000);
 }
@@ -199,6 +204,7 @@ async function registerUser() {
       email: (byId("auth-email")?.value || "").trim(),
       password: byId("auth-password")?.value || "",
       fullName: (byId("auth-name")?.value || "").trim(),
+      companyName: (byId("auth-company")?.value || "").trim(),
       role: byId("auth-role")?.value || "",
       region: byId("auth-region")?.value || "",
     }),
@@ -239,11 +245,13 @@ function logout() {
   activeChatLoadId = null;
   latestLoads = [];
   latestLedger = null;
+  ownerOverview = null;
   previousLoadStatusMap.clear();
   hasLoadedInitialLoads = false;
   localStorage.removeItem("tg_token");
   localStorage.removeItem("tg_user");
   byId("workspace")?.classList.add("hidden");
+  byId("truck-owner-portal")?.classList.add("hidden");
   byId("chat-card")?.classList.add("hidden");
   byId("accept-alert-banner")?.classList.add("hidden");
   byId("auth-section")?.classList.remove("hidden");
@@ -261,12 +269,14 @@ function renderSession() {
     byId("active-region-badge").textContent =
       REGION_LABELS[currentUser.region] || currentUser.region;
   }
-  if (byId("active-user-name")) byId("active-user-name").textContent = currentUser.fullName;
+  if (byId("active-user-name")) {
+    const comp = currentUser.companyName ? ` (${currentUser.companyName})` : "";
+    byId("active-user-name").textContent = `${currentUser.fullName}${comp}`;
+  }
 
-  byId("post-load-card")?.classList.toggle(
-    "hidden",
-    !["DIRECT_SHIPPER", "BROKER"].includes(currentUser.role)
-  );
+  const isShipperOrBroker = ["DIRECT_SHIPPER", "BROKER"].includes(currentUser.role);
+  byId("post-load-card")?.classList.toggle("hidden", !isShipperOrBroker);
+  byId("truck-owner-portal")?.classList.toggle("hidden", currentUser.role !== "TRUCK_OWNER");
 
   const locBtn = byId("loc-toggle-btn");
   if (locBtn) {
@@ -280,8 +290,57 @@ function renderSession() {
     currentUser.role !== "SUPER_ADMIN"
   );
 
+  if (isShipperOrBroker) {
+    previewAutoQuote();
+  }
+
   loadAll();
   startLiveSync();
+}
+
+async function previewAutoQuote() {
+  const box = byId("auto-rate-preview");
+  if (!box || !token) return;
+
+  const pickupLocation = (byId("l-pickup")?.value || "").trim();
+  const deliveryLocation = (byId("l-delivery")?.value || "").trim();
+  if (!pickupLocation || !deliveryLocation) {
+    box.innerHTML =
+      "Enter pickup and delivery locations to calculate location-to-location &amp; fuel-adjusted rate automatically.";
+    return;
+  }
+
+  const res = await apiFetch("/api/pricing/quote", {
+    method: "POST",
+    headers: headers(true),
+    body: JSON.stringify({
+      pickupLocation,
+      deliveryLocation,
+      region: byId("l-region")?.value || "",
+      truckType: byId("l-truck")?.value || "DRY_VAN",
+      distanceValue: byId("l-dist")?.value || "",
+      weightValue: byId("l-weight")?.value || 0,
+      isCrossBorder: Boolean(byId("l-cross")?.checked),
+    }),
+  });
+  if (!res.ok) return;
+  const q = await res.json();
+
+  const fuelSign = q.fuelDeltaPct > 0 ? "+" : "";
+  box.innerHTML = `
+    <div>
+      <strong>Auto Location-to-Location Rate:</strong>
+      <span style="color:#38bdf8;"><strong>${escapeHtml(q.currency)} ${Number(q.baseRate || 0).toFixed(2)}</strong></span>
+      | <strong>Rate w/ Margin (${escapeHtml(q.marginPercent)}%):</strong>
+      <span style="color:#fb923c;"><strong>${escapeHtml(q.currency)} ${Number(q.rateWithProfit || 0).toFixed(2)}</strong></span>
+      | <strong>Distance:</strong> ${escapeHtml(q.distanceValue)} ${escapeHtml(q.distanceUnit)} (${escapeHtml(q.distanceKm)} KM)
+    </div>
+    <div style="font-size:12px; color:#94a3b8; margin-top:4px;">
+      Oil/Fuel Rate: <strong>${escapeHtml(q.currentFuelPrice)}</strong> (Base: ${escapeHtml(q.baseFuelPrice)}, ${fuelSign}${escapeHtml(q.fuelDeltaPct)}%) |
+      Range Fee (${escapeHtml(q.distanceKm)} KM vs &le;${escapeHtml(q.feeRangeKm)} KM): <strong>${escapeHtml(q.currency)} ${Number(q.platformFee || 0).toFixed(2)}</strong>
+      ${q.routeRateApplied ? "| <strong>Custom Route Rate Applied</strong>" : ""}
+    </div>
+  `;
 }
 
 async function toggleLocation() {
@@ -319,6 +378,7 @@ async function toggleLocation() {
     locBtn.textContent = `Location: ${currentUser.locationShared ? "ON" : "OFF"}`;
   }
   loadLoads();
+  if (currentUser.role === "TRUCK_OWNER") loadOwnerOverview();
 }
 
 async function createLoad() {
@@ -332,7 +392,7 @@ async function createLoad() {
       currency: byId("l-currency")?.value || "",
       truckType: byId("l-truck")?.value || "",
       weightValue: Number(byId("l-weight")?.value || 0),
-      distanceValue: Number(byId("l-dist")?.value || 0),
+      distanceValue: byId("l-dist")?.value ? Number(byId("l-dist").value) : undefined,
       originCountry: (byId("l-origin-country")?.value || "").trim(),
       destinationCountry: (byId("l-dest-country")?.value || "").trim(),
       borderPoint: (byId("l-border")?.value || "").trim(),
@@ -349,7 +409,368 @@ async function createLoad() {
 }
 
 async function loadAll() {
-  await Promise.all([loadLoads(), loadMonthlyLedger(), loadAdminPanel()]);
+  const tasks = [loadLoads(), loadMonthlyLedger(), loadAdminPanel()];
+  if (currentUser?.role === "TRUCK_OWNER") {
+    tasks.push(loadOwnerOverview());
+  }
+  await Promise.all(tasks);
+}
+
+// TRUCK OWNER FLEET, DRIVERS, KM, ORDERS & MONTHLY STATEMENT
+async function createOwnerTruck() {
+  const res = await apiFetch("/api/trucks", {
+    method: "POST",
+    headers: headers(true),
+    body: JSON.stringify({
+      truckNumber: (byId("t-number")?.value || "").trim(),
+      truckType: byId("t-type")?.value || "DRY_VAN",
+      status: byId("t-status")?.value || "AVAILABLE",
+      driverName: (byId("t-driver")?.value || "").trim(),
+      driverPhone: (byId("t-phone")?.value || "").trim(),
+      odometerKm: Number(byId("t-odo")?.value || 0),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return alert(data.error || "Could not add truck");
+  if (byId("t-number")) byId("t-number").value = "";
+  if (byId("t-driver")) byId("t-driver").value = "";
+  if (byId("t-phone")) byId("t-phone").value = "";
+  if (byId("t-odo")) byId("t-odo").value = "";
+  loadOwnerOverview();
+}
+
+async function changeTruckDriver(truckId, currentDriverName, currentPhone) {
+  const nextDriver = prompt("Enter new assigned driver name:", currentDriverName || "");
+  if (nextDriver === null) return;
+  const nextPhone = prompt("Enter driver phone (optional):", currentPhone || "");
+  if (nextPhone === null) return;
+
+  const res = await apiFetch(`/api/trucks/${encodeURIComponent(truckId)}`, {
+    method: "PATCH",
+    headers: headers(true),
+    body: JSON.stringify({
+      driverName: nextDriver.trim(),
+      driverPhone: nextPhone.trim(),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return alert(data.error || "Failed to update driver");
+  loadOwnerOverview();
+}
+
+async function updateTruckStatus(truckId, status) {
+  const res = await apiFetch(`/api/trucks/${encodeURIComponent(truckId)}`, {
+    method: "PATCH",
+    headers: headers(true),
+    body: JSON.stringify({ status }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return alert(data.error || "Failed to update truck status");
+  loadOwnerOverview();
+}
+
+async function deleteOwnerTruck(truckId, truckNumber) {
+  if (!confirm(`Delete truck ${truckNumber} from your fleet?`)) return;
+  const res = await apiFetch(`/api/trucks/${encodeURIComponent(truckId)}`, {
+    method: "DELETE",
+    headers: headers(false),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return alert(data.error || "Failed to delete truck");
+  loadOwnerOverview();
+}
+
+function setOwnerOrderFilter(filterKey, btnEl) {
+  ownerOrderFilter = filterKey;
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+  if (btnEl) btnEl.classList.add("active");
+  renderOwnerOrdersTable();
+}
+
+function getFilteredOwnerOrders() {
+  if (!ownerOverview) return [];
+  if (ownerOrderFilter === "MONTHLY") {
+    return ownerOverview.monthlyStatement?.orders || [];
+  }
+  const all = ownerOverview.orders || [];
+  if (ownerOrderFilter === "ACTIVE") {
+    return all.filter((o) => ["ACCEPTED", "PICKED_UP", "IN_TRANSIT"].includes(o.status));
+  }
+  if (ownerOrderFilter === "DELIVERED") {
+    return all.filter((o) => o.status === "DELIVERED");
+  }
+  if (ownerOrderFilter === "CROSS_BORDER") {
+    return all.filter((o) => o.isCrossBorder);
+  }
+  if (ownerOrderFilter === "RETURN") {
+    return all.filter((o) => o.isReturnLoad);
+  }
+  return all;
+}
+
+function renderOwnerOrdersTable() {
+  const wrap = byId("owner-orders-table-wrap");
+  if (!wrap || !ownerOverview) return;
+
+  const ms = ownerOverview.monthlyStatement || {};
+  const list = getFilteredOwnerOrders();
+
+  const monthBanner =
+    ownerOrderFilter === "MONTHLY"
+      ? `<div class="route-box" style="margin-bottom:10px;">
+          <strong>Month ${escapeHtml(ms.month || "")} Statement:</strong>
+          Orders: <strong>${escapeHtml(ms.totalOrders ?? 0)}</strong> |
+          Delivered: <strong>${escapeHtml(ms.deliveredOrders ?? 0)}</strong> |
+          Month KM: <strong>${escapeHtml(ms.totalKm ?? 0)} KM</strong> (Delivered: ${escapeHtml(ms.deliveredKm ?? 0)} KM) |
+          Net Payout: <strong style="color:#34d399;">${escapeHtml(ms.netPayout ?? 0)}</strong> (Fees: ${escapeHtml(ms.totalFees ?? 0)})
+        </div>`
+      : "";
+
+  if (!list.length) {
+    wrap.innerHTML = `${monthBanner}<p style="color:#94a3b8;">No orders found in this filter.</p>`;
+    return;
+  }
+
+  const rowsHtml = list
+    .map((o) => {
+      const orderTypeTags = [
+        o.isCrossBorder ? "Cross-Border" : "Domestic",
+        o.isReturnLoad ? "Return Load" : "Standard",
+      ].join(", ");
+
+      return `
+        <tr>
+          <td><strong>${escapeHtml(o.title)}</strong><br/><span style="font-size:11px; color:#94a3b8;">${escapeHtml(orderTypeTags)}</span></td>
+          <td>${escapeHtml(o.pickupLocation)} &rarr; ${escapeHtml(o.deliveryLocation)}</td>
+          <td><strong>${escapeHtml(o.distanceKm)} KM</strong><br/><span style="font-size:11px; color:#94a3b8;">(${escapeHtml(o.distanceValue)} ${escapeHtml(o.distanceUnit)})</span></td>
+          <td>${escapeHtml(o.truckNumber || o.truckType)}<br/><span style="font-size:11px; color:#94a3b8;">Driver: ${escapeHtml(o.driverName || "N/A")}</span></td>
+          <td><span class="badge">${escapeHtml(o.status)}</span></td>
+          <td><span class="badge">${escapeHtml(o.paymentStatus)}</span></td>
+          <td><strong>${escapeHtml(o.currency)} ${escapeHtml(Number(o.estimatedPayout ?? o.baseRate ?? 0).toFixed(2))}</strong><br/><span style="font-size:11px; color:#94a3b8;">Fee: ${escapeHtml(Number(o.driverOrderFee ?? 0).toFixed(2))}</span></td>
+          <td>
+            <button type="button" class="secondary" onclick="printLoadReceipt('${escapeHtml(o.id)}')">Print</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  wrap.innerHTML = `
+    ${monthBanner}
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Order / Type</th>
+          <th>Route</th>
+          <th>Distance (KM)</th>
+          <th>Truck &amp; Driver</th>
+          <th>Status</th>
+          <th>Payment</th>
+          <th>Payout</th>
+          <th>Receipt</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `;
+}
+
+function renderOwnerOverview() {
+  if (!ownerOverview || currentUser?.role !== "TRUCK_OWNER") return;
+
+  const kpi = byId("owner-kpi-grid");
+  const km = ownerOverview.kmSummary || {};
+  const br = ownerOverview.orderBreakdown || {};
+  const ms = ownerOverview.monthlyStatement || {};
+
+  if (kpi) {
+    kpi.innerHTML = `
+      <div class="route-box"><strong>Total KM:</strong> <span style="color:#38bdf8;"><strong>${escapeHtml(km.totalKm ?? 0)} KM</strong></span><br/><span style="font-size:12px; color:#94a3b8;">Delivered: ${escapeHtml(km.deliveredKm ?? 0)} KM | Active: ${escapeHtml(km.activeKm ?? 0)} KM</span></div>
+      <div class="route-box"><strong>All Orders:</strong> <strong>${escapeHtml(br.totalCount ?? 0)}</strong><br/><span style="font-size:12px; color:#94a3b8;">Delivered: ${escapeHtml(br.deliveredCount ?? 0)} | Active: ${escapeHtml(br.activeCount ?? 0)}</span></div>
+      <div class="route-box"><strong>Special Orders:</strong> Cross-Border: <strong>${escapeHtml(br.crossBorderCount ?? 0)}</strong> | Return: <strong>${escapeHtml(br.returnCount ?? 0)}</strong></div>
+      <div class="route-box"><strong>Month (${escapeHtml(ms.month || "")}) Payout:</strong> <span style="color:#34d399;"><strong>${escapeHtml(ms.netPayout ?? 0)}</strong></span><br/><span style="font-size:12px; color:#94a3b8;">Month KM: ${escapeHtml(ms.totalKm ?? 0)} KM | Orders: ${escapeHtml(ms.totalOrders ?? 0)}</span></div>
+    `;
+  }
+
+  const trucksEl = byId("owner-trucks-list");
+  const trucks = ownerOverview.trucks || [];
+  if (trucksEl) {
+    if (!trucks.length) {
+      trucksEl.innerHTML = "<p style='color:#94a3b8;'>No trucks added yet. Add a truck above to start managing fleet, drivers, and loads.</p>";
+    } else {
+      trucksEl.innerHTML = trucks
+        .map((t) => {
+          const safeId = escapeHtml(t.id);
+          const safeNum = escapeHtml(t.truckNumber);
+          const safeDriver = escapeHtml(t.driverName || "Unassigned");
+          const safePhone = escapeHtml(t.driverPhone || "");
+          return `
+            <div class="route-box">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <strong>${safeNum}</strong>
+                  <span class="badge">${escapeHtml(t.truckType)}</span>
+                  <span class="badge">${escapeHtml(t.status)}</span>
+                  <span class="badge">${escapeHtml(t.odometerKm ?? 0)} KM</span>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button type="button" class="secondary" onclick="changeTruckDriver('${safeId}', '${safeDriver.replace(/'/g, "\\'")}', '${safePhone.replace(/'/g, "\\'")}')">Change / Adjust Driver</button>
+                  <select onchange="updateTruckStatus('${safeId}', this.value)">
+                    <option value="AVAILABLE" ${t.status === "AVAILABLE" ? "selected" : ""}>AVAILABLE</option>
+                    <option value="ON_LOAD" ${t.status === "ON_LOAD" ? "selected" : ""}>ON_LOAD</option>
+                    <option value="MAINTENANCE" ${t.status === "MAINTENANCE" ? "selected" : ""}>MAINTENANCE</option>
+                    <option value="INACTIVE" ${t.status === "INACTIVE" ? "selected" : ""}>INACTIVE</option>
+                  </select>
+                  <button type="button" class="danger" onclick="deleteOwnerTruck('${safeId}', '${safeNum.replace(/'/g, "\\'")}')">Delete</button>
+                </div>
+              </div>
+              <div style="margin-top:6px; font-size:13px; color:#94a3b8;">
+                Driver: <strong>${safeDriver}</strong> ${safePhone ? `(${safePhone})` : ""}
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+  }
+
+  renderOwnerOrdersTable();
+}
+
+async function loadOwnerOverview() {
+  if (currentUser?.role !== "TRUCK_OWNER") return;
+  const month = byId("ledger-month")?.value || new Date().toISOString().slice(0, 7);
+  const res = await apiFetch(`/api/owner/overview?month=${encodeURIComponent(month)}`, {
+    headers: headers(false),
+  });
+  if (!res.ok) return;
+  ownerOverview = await res.json();
+  renderOwnerOverview();
+}
+
+function printOwnerMonthlyStatement() {
+  if (!ownerOverview?.monthlyStatement) return alert("Monthly statement not loaded yet");
+  const ms = ownerOverview.monthlyStatement;
+  const rowsHtml = (ms.orders || [])
+    .map(
+      (o) => `
+        <tr>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.title)}</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.pickupLocation)} -> ${escapeHtml(o.deliveryLocation)}</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.distanceKm)} KM</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.status)} / ${escapeHtml(o.paymentStatus)}</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.currency)} ${escapeHtml(Number(o.estimatedPayout ?? o.baseRate ?? 0).toFixed(2))}</td>
+        </tr>
+      `
+    )
+    .join("");
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Truck Owner Monthly Account - ${escapeHtml(ms.month || "")}</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #111827; padding: 24px; max-width: 820px; margin: 0 auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th { background: #f3f4f6; text-align: left; padding: 8px; border: 1px solid #d1d5db; }
+    @media print { .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <h2>TRUCK OWNER MONTHLY ACCOUNT STATEMENT</h2>
+  <div><strong>Company / Owner:</strong> ${escapeHtml(currentUser?.companyName || currentUser?.fullName || "")}</div>
+  <div><strong>Month:</strong> ${escapeHtml(ms.month || "")} | <strong>Printed:</strong> ${escapeHtml(new Date().toLocaleString())}</div>
+  <p>
+    <strong>Total Orders:</strong> ${escapeHtml(ms.totalOrders ?? 0)} |
+    <strong>Delivered:</strong> ${escapeHtml(ms.deliveredOrders ?? 0)} |
+    <strong>Month KM:</strong> ${escapeHtml(ms.totalKm ?? 0)} KM |
+    <strong>Net Payout:</strong> ${escapeHtml(ms.netPayout ?? 0)} |
+    <strong>Range Fees:</strong> ${escapeHtml(ms.totalFees ?? 0)}
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Order</th>
+        <th>Route</th>
+        <th>Distance</th>
+        <th>Status / Pay</th>
+        <th>Payout</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="no-print" style="margin-top:16px;"><button onclick="window.print()">Print Monthly Account</button></div>
+</body>
+</html>`;
+
+  const win = window.open("", "_blank", "width=850,height=700");
+  if (!win) return alert("Please allow pop-ups to print report");
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 200);
+}
+
+function printOwnerOrdersReport() {
+  const list = getFilteredOwnerOrders();
+  if (!list.length) return alert("No orders available to print");
+
+  const rowsHtml = list
+    .map(
+      (o) => `
+        <tr>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.title)}</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.pickupLocation)} -> ${escapeHtml(o.deliveryLocation)}</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.distanceKm)} KM</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.truckNumber || o.truckType)} (${escapeHtml(o.driverName || "N/A")})</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.status)} (${escapeHtml(o.paymentStatus)})</td>
+          <td style="padding:6px; border:1px solid #d1d5db;">${escapeHtml(o.currency)} ${escapeHtml(Number(o.estimatedPayout ?? o.baseRate ?? 0).toFixed(2))}</td>
+        </tr>
+      `
+    )
+    .join("");
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Truck Owner Orders Report</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #111827; padding: 24px; max-width: 880px; margin: 0 auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th { background: #f3f4f6; text-align: left; padding: 8px; border: 1px solid #d1d5db; }
+    @media print { .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <h2>TRUCK OWNER ORDERS REPORT (${escapeHtml(ownerOrderFilter)})</h2>
+  <div><strong>Company / Owner:</strong> ${escapeHtml(currentUser?.companyName || currentUser?.fullName || "")} | <strong>Printed:</strong> ${escapeHtml(new Date().toLocaleString())}</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Order</th>
+        <th>Route</th>
+        <th>Distance</th>
+        <th>Truck &amp; Driver</th>
+        <th>Status</th>
+        <th>Payout</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="no-print" style="margin-top:16px;"><button onclick="window.print()">Print Orders Report</button></div>
+</body>
+</html>`;
+
+  const win = window.open("", "_blank", "width=900,height=700");
+  if (!win) return alert("Please allow pop-ups to print report");
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 200);
 }
 
 function getRoleFinanceSummary(load, role) {
@@ -362,7 +783,7 @@ function getRoleFinanceSummary(load, role) {
         ? Number(load.driverOrderFee)
         : load.adminFinance?.platformFee !== undefined
           ? Number(load.adminFinance.platformFee)
-          : 5;
+          : 2;
     const payout =
       load.estimatedPayout !== undefined
         ? Number(load.estimatedPayout)
@@ -371,11 +792,11 @@ function getRoleFinanceSummary(load, role) {
           : Math.max(0, base - fee);
 
     return {
-      text: `Base Rate: ${currency} ${base.toFixed(2)} | Order Fee: ${currency} ${fee.toFixed(2)} | Estimated Payout: ${currency} ${payout.toFixed(2)}`,
+      text: `Base Rate: ${currency} ${base.toFixed(2)} | Range Fee: ${currency} ${fee.toFixed(2)} | Estimated Payout: ${currency} ${payout.toFixed(2)}`,
       html: `
         <div style="font-size:12px; color:#38bdf8; margin-top:4px;">
           Base Rate: <strong>${escapeHtml(currency)} ${base.toFixed(2)}</strong> |
-          Order Fee: <strong>${escapeHtml(currency)} ${fee.toFixed(2)}</strong> |
+          Range Fee: <strong>${escapeHtml(currency)} ${fee.toFixed(2)}</strong> |
           Estimated Payout: <strong>${escapeHtml(currency)} ${payout.toFixed(2)}</strong>
         </div>
       `,
@@ -436,7 +857,9 @@ function getRoleFinanceSummary(load, role) {
 function buildLoadReceiptHtml(load) {
   const role = currentUser?.role || "USER";
   const fin = getRoleFinanceSummary(load, role);
-  const driverInfo = load.driverName ? load.driverName : "Pending / Unassigned";
+  const shipperCompany = load.companyName || load.shipperCompanyName || "Shipper / Company";
+  const carrierCompany = load.carrierCompanyName || load.driverName || "Pending / Unassigned";
+  const driverInfo = load.driverName || load.acceptedByName || "Pending / Unassigned";
   const truckInfo = load.truckType || "Standard Truck";
   const vehicleNo =
     load.truckNumber ||
@@ -444,7 +867,7 @@ function buildLoadReceiptHtml(load) {
     load.plateNumber ||
     load.driverTruckNumber ||
     "Not Specified";
-  const builtyNo = load.builtyNumber || load.biltyNumber || load.waybillNumber || "N/A";
+  const vehicleDetail = load.truckDetails || `${truckInfo} — ${vehicleNo}`;
   const regionText = REGION_LABELS[load.region] || load.region || "N/A";
   const invoiceBlock = load.invoice
     ? `<div class="row"><strong>Invoice / Bill No:</strong> ${escapeHtml(load.invoice.invoiceNumber)} | <strong>Invoice Total:</strong> ${escapeHtml(load.currency || "USD")} ${escapeHtml(load.invoice.totalAmount)}</div>`
@@ -480,20 +903,21 @@ function buildLoadReceiptHtml(load) {
 
   <div class="box">
     <h3 style="margin-top:0;">Shipment &amp; Route Details</h3>
+    <div class="row"><strong>Posting Company / Shipper:</strong> ${escapeHtml(shipperCompany)}</div>
     <div class="row"><strong>Title:</strong> ${escapeHtml(load.title)}</div>
     <div class="row"><strong>Cargo Type:</strong> ${escapeHtml(load.cargoType || "General")}</div>
     <div class="row"><strong>Region:</strong> ${escapeHtml(regionText)}</div>
     <div class="row"><strong>Route:</strong> ${escapeHtml(load.pickupLocation)} &rarr; ${escapeHtml(load.deliveryLocation)}</div>
-    <div class="row"><strong>Distance / Weight:</strong> ${escapeHtml(load.distanceValue)} ${escapeHtml(load.distanceUnit)} | ${escapeHtml(load.weightValue)} ${escapeHtml(load.weightUnit)}</div>
-    <div class="row"><strong>Builty / Waybill No:</strong> ${escapeHtml(builtyNo)}</div>
+    <div class="row"><strong>Distance / Weight:</strong> ${escapeHtml(load.distanceValue)} ${escapeHtml(load.distanceUnit)} (${escapeHtml(load.distanceKm ?? "")} KM) | ${escapeHtml(load.weightValue)} ${escapeHtml(load.weightUnit)}</div>
     <div class="row"><strong>Cross-Border:</strong> ${load.isCrossBorder ? `Yes (${escapeHtml(load.originCountry)} -> ${escapeHtml(load.destinationCountry)}, Customs: ${escapeHtml(load.customsStatus || "PENDING_DOCS")})` : "No (Domestic)"}</div>
   </div>
 
   <div class="box">
-    <h3 style="margin-top:0;">Accepted Driver &amp; Truck Details</h3>
+    <h3 style="margin-top:0;">Accepted Carrier, Driver &amp; Truck Verification</h3>
     <div class="row"><strong>Accepted By / Driver Name:</strong> ${escapeHtml(driverInfo)}</div>
-    <div class="row"><strong>Truck Type:</strong> ${escapeHtml(truckInfo)}</div>
+    <div class="row"><strong>Carrier / Fleet Company:</strong> ${escapeHtml(carrierCompany)}</div>
     <div class="row"><strong>Truck / Vehicle No:</strong> ${escapeHtml(vehicleNo)}</div>
+    <div class="row"><strong>Truck / Vehicle Details:</strong> ${escapeHtml(vehicleDetail)}</div>
     <div class="row"><strong>Return Load:</strong> ${load.isReturnLoad ? "Yes" : "No"}</div>
   </div>
 
@@ -524,8 +948,15 @@ function triggerFileDownload(filename, content, mimeType) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function findLoadForReceipt(loadId) {
+  const inMain = latestLoads.find((x) => String(x.id) === String(loadId));
+  if (inMain) return inMain;
+  const inOwner = (ownerOverview?.orders || []).find((x) => String(x.id) === String(loadId));
+  return inOwner || null;
+}
+
 function printLoadReceipt(loadId) {
-  const load = latestLoads.find((x) => String(x.id) === String(loadId));
+  const load = findLoadForReceipt(loadId);
   if (!load) return alert("Load details not found");
   const win = window.open("", "_blank", "width=800,height=700");
   if (!win) return alert("Please allow pop-ups in your browser to print receipt");
@@ -537,7 +968,7 @@ function printLoadReceipt(loadId) {
 }
 
 function downloadLoadReceipt(loadId) {
-  const load = latestLoads.find((x) => String(x.id) === String(loadId));
+  const load = findLoadForReceipt(loadId);
   if (!load) return alert("Load details not found");
   const safeId = String(load.id).replace(/[^a-zA-Z0-9_-]/g, "_");
   triggerFileDownload(`receipt-${safeId}.html`, buildLoadReceiptHtml(load), "text/html;charset=utf-8");
@@ -576,14 +1007,16 @@ async function loadLoads() {
       const safeStatus = escapeHtml(l.status);
       const safeRegion = escapeHtml(REGION_LABELS[l.region] || l.region);
       const safeTruck = escapeHtml(l.truckType);
+      const safeTruckNo = escapeHtml(l.truckNumber || "");
       const safePickup = escapeHtml(l.pickupLocation);
       const safeDelivery = escapeHtml(l.deliveryLocation);
       const safeCurrency = escapeHtml(l.currency);
       const safeDriver = escapeHtml(l.driverName || "Unassigned");
+      const safeCompany = escapeHtml(l.companyName || "");
 
       const acceptedBanner =
         l.status === "ACCEPTED"
-          ? `<div style="font-size:12px; color:#34d399; margin-top:4px;"><strong>Accepted by Driver:</strong> ${safeDriver} (${safeTruck})</div>`
+          ? `<div style="font-size:12px; color:#34d399; margin-top:4px;"><strong>Accepted by Driver:</strong> ${safeDriver} (${safeTruck}${safeTruckNo ? ` • ${safeTruckNo}` : ""})</div>`
           : "";
 
       const hasCoords = l.tracking?.lat != null && l.tracking?.lng != null;
@@ -640,16 +1073,17 @@ async function loadLoads() {
             <span class="badge">${safeStatus}</span>
             <span class="badge">${safeRegion}</span>
             <span class="badge">${safeTruck}</span>
+            ${safeTruckNo ? `<span class="badge">Truck: ${safeTruckNo}</span>` : ""}
             ${l.isReturnLoad ? '<span class="badge">Return Load</span>' : ""}
             ${borderBadge}
           </div>
           <div style="margin-top:6px; font-size:14px;">
             Route: <strong>${safePickup}</strong> &rarr; <strong>${safeDelivery}</strong> |
-            ${escapeHtml(l.distanceValue)} ${escapeHtml(l.distanceUnit)} | ${escapeHtml(l.weightValue)} ${escapeHtml(l.weightUnit)} |
+            ${escapeHtml(l.distanceValue)} ${escapeHtml(l.distanceUnit)} (${escapeHtml(l.distanceKm ?? "")} KM) | ${escapeHtml(l.weightValue)} ${escapeHtml(l.weightUnit)} |
             Rate: <strong>${safeCurrency} ${escapeHtml(l.baseRate)}</strong>
           </div>
           <div style="margin-top:4px; font-size:13px; color:#94a3b8;">
-            Driver: <strong>${safeDriver}</strong> | Truck: <strong>${safeTruck}</strong> | ${escapeHtml(trackingText)}
+            ${safeCompany ? `Company: <strong>${safeCompany}</strong> | ` : ""}Driver: <strong>${safeDriver}</strong> | Truck: <strong>${safeTruck}</strong> | ${escapeHtml(trackingText)}
           </div>
           ${acceptedBanner}
           ${roleFinanceHtml}
@@ -662,9 +1096,27 @@ async function loadLoads() {
 }
 
 async function acceptLoad(id) {
+  let truckId = null;
+  if (currentUser?.role === "TRUCK_OWNER" && ownerOverview?.trucks?.length) {
+    const avail = ownerOverview.trucks.filter((t) => t.status === "AVAILABLE");
+    if (avail.length === 1) {
+      truckId = avail[0].id;
+    } else if (avail.length > 1) {
+      const choice = prompt(
+        `Enter truck number to assign (${avail.map((t) => t.truckNumber).join(", ")}) or leave blank:`,
+        avail[0].truckNumber
+      );
+      if (choice && choice.trim()) {
+        const matched = avail.find((t) => t.truckNumber.toUpperCase() === choice.trim().toUpperCase());
+        if (matched) truckId = matched.id;
+      }
+    }
+  }
+
   const res = await apiFetch(`/api/loads/${encodeURIComponent(id)}/accept`, {
     method: "POST",
-    headers: headers(false, { "Idempotency-Key": makeIdempotencyKey("accept") }),
+    headers: headers(true, { "Idempotency-Key": makeIdempotencyKey("accept") }),
+    body: JSON.stringify(truckId ? { truckId } : {}),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) return alert(data.error || "Could not accept load");
@@ -710,9 +1162,13 @@ function getMonthlyLedgerRows(s, role) {
     ["Delivered Loads", s.deliveredLoads ?? 0],
   ];
 
+  if (s.deliveredKm !== undefined) {
+    rows.push(["Delivered Distance (KM)", `${s.deliveredKm} KM`]);
+  }
+
   if (role === "DRIVER" || role === "TRUCK_OWNER") {
     rows.push(["Driver Payouts Earned", s.totalDriverPayouts ?? 0]);
-    rows.push(["Order Fees ($5/order)", s.platformFlatFeesEarned ?? 0]);
+    rows.push(["Range Fees", s.platformFlatFeesEarned ?? 0]);
   } else if (role === "BROKER") {
     rows.push(["Gross Volume", s.grossVolume ?? 0]);
     rows.push(["Platform Profit (5%)", s.platformMarginEarned ?? 0]);
@@ -723,7 +1179,7 @@ function getMonthlyLedgerRows(s, role) {
     rows.push(["Gross Volume", s.grossVolume ?? 0]);
     rows.push(["Driver Payouts", s.totalDriverPayouts ?? 0]);
     rows.push(["Platform Margin", s.platformMarginEarned ?? 0]);
-    rows.push(["Flat Fees ($5/order)", s.platformFlatFeesEarned ?? 0]);
+    rows.push(["Range Fees", s.platformFlatFeesEarned ?? 0]);
     rows.push(["Net Revenue", s.netPlatformRevenue ?? 0]);
   }
   return rows;
@@ -874,6 +1330,59 @@ async function sendMessage() {
   fetchMessages();
 }
 
+// ADMIN PRICING, OIL/FUEL RATE, DISTANCE FEE RANGE & AUDIT LOGS
+async function saveAdminPricing() {
+  const res = await apiFetch("/api/admin/pricing", {
+    method: "PUT",
+    headers: headers(true),
+    body: JSON.stringify({
+      shipperMarginPct: byId("cfg-shipper-margin")?.value,
+      brokerMarginPct: byId("cfg-broker-margin")?.value,
+      feeThresholdKm: byId("cfg-fee-km")?.value,
+      shortRangeFee: byId("cfg-short-fee")?.value,
+      longRangeFee: byId("cfg-long-fee")?.value,
+      baseFuelPrice: byId("cfg-base-fuel")?.value,
+      currentFuelPrice: byId("cfg-curr-fuel")?.value,
+      dryVanRatePerMile: byId("cfg-dryvan-rate")?.value,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return alert(data.error || "Failed to update pricing config");
+  alert("Pricing, fuel rate & distance fee range saved!");
+  loadAdminPanel();
+}
+
+async function saveRouteRate() {
+  const res = await apiFetch("/api/admin/route-rates", {
+    method: "POST",
+    headers: headers(true),
+    body: JSON.stringify({
+      pickupLocation: (byId("rr-pickup")?.value || "").trim(),
+      deliveryLocation: (byId("rr-delivery")?.value || "").trim(),
+      distanceKm: byId("rr-km")?.value || undefined,
+      fixedOrAdjRate: Number(byId("rr-rate")?.value || 0),
+      isFixedRate: Boolean(byId("rr-fixed")?.checked),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return alert(data.error || "Failed to save route rate");
+  if (byId("rr-pickup")) byId("rr-pickup").value = "";
+  if (byId("rr-delivery")) byId("rr-delivery").value = "";
+  if (byId("rr-km")) byId("rr-km").value = "";
+  if (byId("rr-rate")) byId("rr-rate").value = "";
+  if (byId("rr-fixed")) byId("rr-fixed").checked = false;
+  loadAdminPanel();
+}
+
+async function deleteRouteRate(id) {
+  const res = await apiFetch(`/api/admin/route-rates/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: headers(false),
+  });
+  if (!res.ok) return alert("Failed to delete route rate");
+  loadAdminPanel();
+}
+
 async function createWorker() {
   const res = await apiFetch("/api/admin/workers", {
     method: "POST",
@@ -894,6 +1403,37 @@ async function createWorker() {
 
 async function loadAdminPanel() {
   if (currentUser?.role !== "SUPER_ADMIN") return;
+
+  const pRes = await apiFetch("/api/admin/pricing", { headers: headers(false) });
+  if (pRes.ok) {
+    const pData = await pRes.json();
+    const cfg = pData.config || {};
+    if (byId("cfg-shipper-margin")) byId("cfg-shipper-margin").value = cfg.shipperMarginPct ?? 10;
+    if (byId("cfg-broker-margin")) byId("cfg-broker-margin").value = cfg.brokerMarginPct ?? 5;
+    if (byId("cfg-fee-km")) byId("cfg-fee-km").value = cfg.feeThresholdKm ?? 200;
+    if (byId("cfg-short-fee")) byId("cfg-short-fee").value = cfg.shortRangeFee ?? 2;
+    if (byId("cfg-long-fee")) byId("cfg-long-fee").value = cfg.longRangeFee ?? 5;
+    if (byId("cfg-base-fuel")) byId("cfg-base-fuel").value = cfg.baseFuelPrice ?? 1.6;
+    if (byId("cfg-curr-fuel")) byId("cfg-curr-fuel").value = cfg.currentFuelPrice ?? 1.6;
+    if (byId("cfg-dryvan-rate")) byId("cfg-dryvan-rate").value = cfg.dryVanRatePerMile ?? 2.35;
+
+    const rrBox = byId("route-rates-list");
+    if (rrBox) {
+      const rList = pData.routeRates || [];
+      rrBox.innerHTML = rList.length
+        ? rList
+            .map(
+              (r) =>
+                `<div style="padding:4px 0; border-bottom:1px solid #1e293b; display:flex; justify-content:space-between; align-items:center;">
+                  <span><strong>${escapeHtml(r.pickupLocation)}</strong> &rarr; <strong>${escapeHtml(r.deliveryLocation)}</strong> | ${r.isFixedRate ? "Fixed" : "Adj"}: <strong>${escapeHtml(r.fixedOrAdjRate)}</strong> ${r.distanceKm ? `| ${escapeHtml(r.distanceKm)} KM` : ""}</span>
+                  <button type="button" class="danger" style="padding:4px 8px; font-size:12px;" onclick="deleteRouteRate('${escapeHtml(r.id)}')">Remove</button>
+                </div>`
+            )
+            .join("")
+        : "<span style='color:#94a3b8;'>No custom location-to-location rates set yet.</span>";
+    }
+  }
+
   const res = await apiFetch("/api/admin/audit-logs", { headers: headers(false) });
   if (!res.ok) return;
   const logs = await res.json();
