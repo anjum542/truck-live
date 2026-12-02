@@ -1,0 +1,8 @@
+{
+  "name": "truckgo",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix server install",
+    "start": "node server/index.js"
+  }
+}
