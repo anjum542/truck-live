@@ -128,6 +128,32 @@
       font-size: 12px;
       color: #fb923c;
     }
+    .tab-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .tab-btn.active {
+      background: var(--orange);
+      color: #ffffff;
+      border-color: var(--orange);
+    }
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    table.data-table th, table.data-table td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+    }
+    table.data-table th {
+      background: #131d31;
+      color: #e2e8f0;
+    }
   </style>
 </head>
 <body>
@@ -141,12 +167,13 @@
 
   <div class="container">
     <div id="auth-section" class="card">
-      <div class="hero-tag">Direct Shipper &amp; Broker to Driver Marketplace</div>
+      <div class="hero-tag">Direct Shipper &amp; Broker to Driver &amp; Fleet Marketplace</div>
       <h3>Sign In or Create Account</h3>
       <div class="grid">
         <input id="auth-email" type="email" placeholder="Email" autocomplete="email" />
         <input id="auth-password" type="password" placeholder="Password (min 8 chars)" autocomplete="current-password" />
         <input id="auth-name" type="text" placeholder="Full Name" />
+        <input id="auth-company" type="text" placeholder="Company Name (Optional)" />
         <select id="auth-role">
           <option value="DIRECT_SHIPPER">Direct Shipper</option>
           <option value="BROKER">Broker</option>
@@ -180,8 +207,72 @@
           <button type="button" id="alert-sound-btn" class="secondary" onclick="toggleAlertAudio()">
             Alert Sound &amp; Voice: ON
           </button>
-          <input id="ledger-month" type="month" onchange="loadMonthlyLedger()" />
+          <input id="ledger-month" type="month" onchange="loadAll()" />
           <button type="button" class="danger" onclick="logout()">Sign Out</button>
+        </div>
+      </div>
+
+      <!-- TRUCK OWNER DEDICATED PORTAL -->
+      <div id="truck-owner-portal" class="card hidden" style="border:1px solid rgba(249,115,22,0.5);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <div>
+            <div class="hero-tag" style="margin-bottom:4px;">Truck Owner Control Center</div>
+            <h3 style="margin:0;">Fleet, Live Loads, KM Tracker, Monthly Accounts &amp; Print Reports</h3>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="secondary" onclick="printOwnerMonthlyStatement()">Print Monthly Account</button>
+            <button type="button" class="secondary" onclick="printOwnerOrdersReport()">Print Orders Report</button>
+          </div>
+        </div>
+
+        <!-- KM & Order Summary Cards -->
+        <div id="owner-kpi-grid" class="grid" style="margin-bottom:14px;"></div>
+
+        <!-- Add / Manage Trucks -->
+        <div class="route-box" style="margin-bottom:14px;">
+          <h4 style="margin:0 0 10px 0; color:#fff;">Add Truck to Your Fleet</h4>
+          <div class="grid">
+            <input id="t-number" placeholder="Truck / Vehicle Number (e.g., TRK-104)" />
+            <select id="t-type">
+              <option value="DRY_VAN">Dry Van</option>
+              <option value="REEFER">Reefer</option>
+              <option value="BOX">Box Truck</option>
+              <option value="FLATBED">Flatbed</option>
+              <option value="LARGE">Heavy / Multi-Axle</option>
+            </select>
+            <select id="t-status">
+              <option value="AVAILABLE">AVAILABLE</option>
+              <option value="ON_LOAD">ON_LOAD</option>
+              <option value="MAINTENANCE">MAINTENANCE</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+            <input id="t-driver" placeholder="Assigned Driver Name" />
+            <input id="t-phone" placeholder="Driver Phone (Optional)" />
+            <input id="t-odo" type="number" step="0.1" placeholder="Current Odometer / KM" />
+          </div>
+          <div style="margin-top:10px;">
+            <button type="button" onclick="createOwnerTruck()">Add Truck</button>
+          </div>
+        </div>
+
+        <!-- Trucks & Active Loads List -->
+        <div style="margin-bottom:16px;">
+          <h4 style="margin:0 0 8px 0; color:#fff;">My Trucks &amp; Live Load Status (Change Driver / Delete Truck)</h4>
+          <div id="owner-trucks-list"></div>
+        </div>
+
+        <!-- All Order Types Breakdown & Monthly Account -->
+        <div>
+          <h4 style="margin:0 0 8px 0; color:#fff;">All Order Types Breakdown &amp; Monthly Statement</h4>
+          <div class="tab-bar">
+            <button type="button" class="secondary tab-btn active" data-owner-tab="ALL" onclick="setOwnerOrderFilter('ALL', this)">All Orders</button>
+            <button type="button" class="secondary tab-btn" data-owner-tab="ACTIVE" onclick="setOwnerOrderFilter('ACTIVE', this)">Active / In Transit</button>
+            <button type="button" class="secondary tab-btn" data-owner-tab="DELIVERED" onclick="setOwnerOrderFilter('DELIVERED', this)">Delivered</button>
+            <button type="button" class="secondary tab-btn" data-owner-tab="CROSS_BORDER" onclick="setOwnerOrderFilter('CROSS_BORDER', this)">Cross-Border</button>
+            <button type="button" class="secondary tab-btn" data-owner-tab="RETURN" onclick="setOwnerOrderFilter('RETURN', this)">Return Loads</button>
+            <button type="button" class="secondary tab-btn" data-owner-tab="MONTHLY" onclick="setOwnerOrderFilter('MONTHLY', this)">Selected Month Statement</button>
+          </div>
+          <div id="owner-orders-table-wrap" style="overflow-x:auto;"></div>
         </div>
       </div>
 
@@ -192,11 +283,11 @@
       </div>
 
       <div id="post-load-card" class="card hidden">
-        <h3>Post Domestic or Cross-Border Load</h3>
+        <h3>Post Domestic or Cross-Border Load (Location-to-Location &amp; Fuel Auto Rate)</h3>
         <div class="grid">
           <input id="l-title" placeholder="Load Title" />
           <input id="l-cargo" placeholder="Cargo Type" />
-          <select id="l-region">
+          <select id="l-region" onchange="previewAutoQuote()">
             <option value="NA_USA_CAN">USA &amp; Canada (miles / lbs)</option>
             <option value="EUROPE_UK_NO">Europe, UK &amp; Norway (km / kg)</option>
             <option value="ARAB_GCC">Arab Countries (km / kg)</option>
@@ -216,27 +307,30 @@
             <option value="CNY">CNY</option>
             <option value="RUB">RUB</option>
           </select>
-          <select id="l-truck">
+          <select id="l-truck" onchange="previewAutoQuote()">
             <option value="DRY_VAN">53ft Dry Van / Curtainsider</option>
             <option value="REEFER">Reefer (Cold Chain)</option>
             <option value="BOX">Box Truck</option>
             <option value="FLATBED">Flatbed</option>
             <option value="LARGE">Heavy / Multi-Axle</option>
           </select>
-          <input id="l-weight" type="number" placeholder="Weight (lbs or kg)" />
-          <input id="l-dist" type="number" placeholder="Distance (miles or km)" />
+          <input id="l-weight" type="number" placeholder="Weight (lbs or kg)" oninput="previewAutoQuote()" />
+          <input id="l-dist" type="number" placeholder="Distance (optional — auto-estimated by route)" oninput="previewAutoQuote()" />
           <input id="l-origin-country" placeholder="Origin Country (e.g., USA, Germany)" />
           <input id="l-dest-country" placeholder="Destination Country (e.g., Canada, Norway)" />
           <input id="l-border" placeholder="Border / Customs Crossing (if cross-border)" />
-          <input id="l-pickup" placeholder="Pickup City / Terminal" />
-          <input id="l-delivery" placeholder="Delivery City / Terminal" />
+          <input id="l-pickup" placeholder="Pickup City / Terminal" oninput="previewAutoQuote()" />
+          <input id="l-delivery" placeholder="Delivery City / Terminal" oninput="previewAutoQuote()" />
           <input id="l-date" type="datetime-local" />
           <label style="display:flex; align-items:center; gap:6px;">
-            <input id="l-cross" type="checkbox" /> International / Cross-Border
+            <input id="l-cross" type="checkbox" onchange="previewAutoQuote()" /> International / Cross-Border
           </label>
           <label style="display:flex; align-items:center; gap:6px;">
             <input id="l-return" type="checkbox" /> Return Load
           </label>
+        </div>
+        <div id="auto-rate-preview" class="route-box">
+          Enter pickup and delivery locations to calculate location-to-location &amp; fuel-adjusted rate automatically.
         </div>
         <div style="margin-top:12px;">
           <button type="button" onclick="createLoad()">Post a Load</button>
@@ -287,7 +381,63 @@
       </div>
 
       <div id="hidden-admin-panel" class="card hidden" style="border:2px solid var(--orange);">
-        <h3>Restricted Control Console (Owner Only)</h3>
+        <h3>Restricted Control Console (Admin Profit, Oil/Fuel Rate &amp; Distance Fee Range)</h3>
+        <div class="route-box" style="margin-bottom:14px;">
+          <h4 style="margin:0 0 10px 0; color:#fff;">Rates, Oil/Fuel Price &amp; Distance Fee Range</h4>
+          <div class="grid">
+            <div>
+              <label style="font-size:12px; color:#94a3b8;">Direct Shipper Margin (%)</label>
+              <input id="cfg-shipper-margin" type="number" step="0.1" />
+            </div>
+            <div>
+              <label style="font-size:12px; color:#94a3b8;">Broker Margin (%)</label>
+              <input id="cfg-broker-margin" type="number" step="0.1" />
+            </div>
+            <div>
+              <label style="font-size:12px; color:#94a3b8;">Fee Distance Threshold (KM)</label>
+              <input id="cfg-fee-km" type="number" step="1" />
+            </div>
+            <div>
+              <label style="font-size:12px; color:#94a3b8;">Fee &le; Threshold (e.g., 2)</label>
+              <input id="cfg-short-fee" type="number" step="0.1" />
+            </div>
+            <div>
+              <label style="font-size:12px; color:#94a3b8;">Fee &gt; Threshold (e.g., 5)</label>
+              <input id="cfg-long-fee" type="number" step="0.1" />
+            </div>
+            <div>
+              <label style="font-size:12px; color:#94a3b8;">Base Oil / Fuel Price</label>
+              <input id="cfg-base-fuel" type="number" step="0.01" />
+            </div>
+            <div>
+              <label style="font-size:12px; color:#94a3b8;">Current Oil / Fuel Price</label>
+              <input id="cfg-curr-fuel" type="number" step="0.01" />
+            </div>
+            <div>
+              <label style="font-size:12px; color:#94a3b8;">Dry Van Rate / Mile</label>
+              <input id="cfg-dryvan-rate" type="number" step="0.01" />
+            </div>
+          </div>
+          <div style="margin-top:10px;">
+            <button type="button" onclick="saveAdminPricing()">Save Pricing &amp; Fuel Settings</button>
+          </div>
+        </div>
+
+        <div class="route-box" style="margin-bottom:14px;">
+          <h4 style="margin:0 0 10px 0; color:#fff;">Location-to-Location Route Rate</h4>
+          <div class="grid">
+            <input id="rr-pickup" placeholder="Pickup Location (e.g., Berlin)" />
+            <input id="rr-delivery" placeholder="Delivery Location (e.g., Munich)" />
+            <input id="rr-km" type="number" step="1" placeholder="Route Distance (KM)" />
+            <input id="rr-rate" type="number" step="0.01" placeholder="Fixed or Adjustment Amount" />
+            <label style="display:flex; align-items:center; gap:6px;">
+              <input id="rr-fixed" type="checkbox" /> Use as Fixed Base Rate
+            </label>
+            <button type="button" onclick="saveRouteRate()">Save Route Rate</button>
+          </div>
+          <div id="route-rates-list" style="margin-top:10px; font-size:13px;"></div>
+        </div>
+
         <div class="grid">
           <input id="w-name" placeholder="Worker Full Name" />
           <input id="w-email" type="email" placeholder="Worker Email" />
