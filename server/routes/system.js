@@ -34,6 +34,96 @@ const upload = multer({
   },
 });
 
+// In-memory security guards (rate limit, login lockout, idempotency)
+const rateBuckets = new Map();
+const loginFailures = new Map();
+const idempotencyCache = new Map();
+
+function checkRateLimit(key, maxRequests, windowMs) {
+  const now = Date.now();
+  const entry = rateBuckets.get(key) || { count: 0, resetAt: now + windowMs };
+  if (now > entry.resetAt) {
+    entry.count = 0;
+    entry.resetAt = now + windowMs;
+  }
+  entry.count += 1;
+  rateBuckets.set(key, entry);
+  return entry.count <= maxRequests;
+}
+
+function rateLimitMiddleware(prefix, maxRequests, windowMs) {
+  return (req, res, next) => {
+    const ip = req.headers["x-forwarded-for"] || req.ip || "unknown";
+    if (!checkRateLimit(`${prefix}:${ip}`, maxRequests, windowMs)) {
+      return res.status(429).json({ error: "Too many requests. Please try again later." });
+    }
+    next();
+  };
+}
+
+function getIdempotencyRecord(key) {
+  if (!key) return null;
+  const rec = idempotencyCache.get(key);
+  if (!rec) return null;
+  if (Date.now() > rec.expiresAt) {
+    idempotencyCache.delete(key);
+    return null;
+  }
+  return rec;
+}
+
+function saveIdempotencyRecord(key, statusCode, payload, ttlMs = 10 * 60 * 1000) {
+  if (!key) return;
+  idempotencyCache.set(key, {
+    statusCode,
+    payload,
+    expiresAt: Date.now() + ttlMs,
+  });
+}
+
+function verifyFileMagicBytes(filePath, mimetype) {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return false;
+    const fd = fs.openSync(filePath, "r");
+    const buf = Buffer.alloc(8);
+    fs.readSync(fd, buf, 0, 8, 0);
+    fs.closeSync(fd);
+
+    // PDF: %PDF- (25 50 44 46 2D)
+    if (mimetype === "application/pdf") {
+      return buf.subarray(0, 5).toString("utf8") === "%PDF-";
+    }
+    // JPEG: FF D8 FF
+    if (mimetype === "image/jpeg") {
+      return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (mimetype === "image/png") {
+      return (
+        buf[0] === 0x89 &&
+        buf[1] === 0x50 &&
+        buf[2] === 0x4e &&
+        buf[3] === 0x47 &&
+        buf[4] === 0x0d &&
+        buf[5] === 0x0a &&
+        buf[6] === 0x1a &&
+        buf[7] === 0x0a
+      );
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function safeUnlink(filePath) {
+  try {
+    if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  } catch {
+    // ignore cleanup error
+  }
+}
+
 const REGION_DEFAULTS = {
   NA_USA_CAN: { currency: "USD", distanceUnit: "miles", weightUnit: "lbs" },
   EUROPE_UK_NO: { currency: "EUR", distanceUnit: "km", weightUnit: "kg" },
@@ -87,12 +177,10 @@ function calculatePricing({ role, distanceValue, weightValue, truckType, distanc
   const dist = Number(distanceValue || 0);
   const baseRate = Number((dist * (effectiveUnitRate + weightFactor) + borderSurcharge).toFixed(2));
 
-  // Mutually exclusive platform profit: 5% for BROKER, 10% for DIRECT_SHIPPER (added on top of baseRate)
   const marginPercent = role === "BROKER" ? 5 : 10;
   const marginAmount = Number(((baseRate * marginPercent) / 100).toFixed(2));
   const rateWithProfit = Number((baseRate + marginAmount).toFixed(2));
 
-  // $5 flat order fee collected from Driver / Truck Owner per order
   const platformFee = 5.0;
   const driverPayout = Number(Math.max(0, baseRate - platformFee).toFixed(2));
 
@@ -126,18 +214,30 @@ async function autoVerifyUserDocuments(userId, actorId = null) {
   if (!user) return null;
 
   const requiredDocs = ROLE_REQUIRED_DOCS[user.role] || [];
-  const docNumberRegex = /^[A-Za-z0-9\-/]{4,35}$/;
+  const docNumberRegex = /^[A-Za-z0-9\-/]{5,35}$/;
 
   for (const doc of user.documents) {
     const isAllowedType = VALID_DOC_TYPES.includes(doc.docType);
-    const hasValidNumber = !doc.documentNumber || docNumberRegex.test(doc.documentNumber.trim());
+    const hasValidNumber =
+      typeof doc.documentNumber === "string" && docNumberRegex.test(doc.documentNumber.trim());
+    const fullDiskPath = doc.fileUrl ? path.join(uploadDir, path.basename(doc.fileUrl)) : null;
+    const fileLooksReal =
+      fullDiskPath &&
+      verifyFileMagicBytes(
+        fullDiskPath,
+        path.extname(fullDiskPath).toLowerCase() === ".pdf"
+          ? "application/pdf"
+          : path.extname(fullDiskPath).toLowerCase() === ".png"
+            ? "image/png"
+            : "image/jpeg"
+      );
 
-    if (doc.status !== "VERIFIED" && isAllowedType && hasValidNumber && doc.fileUrl) {
+    if (doc.status !== "VERIFIED" && isAllowedType && hasValidNumber && doc.fileUrl && fileLooksReal) {
       await prisma.userDocument.update({
         where: { id: doc.id },
         data: {
           status: "VERIFIED",
-          reviewNote: "Auto-verified automatically",
+          reviewNote: "Auto-verified after document number & file signature check",
           reviewedById: actorId || user.id,
           reviewedAt: new Date(),
         },
@@ -155,7 +255,7 @@ async function autoVerifyUserDocuments(userId, actorId = null) {
   const nextStatus = allRequiredVerified
     ? "VERIFIED"
     : refreshedDocs.length > 0
-      ? "PENDING"
+      ? "PENDING_REVIEW"
       : "UNVERIFIED";
 
   return prisma.user.update({
@@ -181,14 +281,18 @@ async function requireVerifiedUser(req, res, next) {
 
   const dbUser = await prisma.user.findUnique({
     where: { id: req.user.id },
-    select: { isVerified: true, verificationStatus: true, role: true },
+    select: { isVerified: true, verificationStatus: true, role: true, isActive: true },
   });
 
-  if (!dbUser || !dbUser.isVerified) {
+  if (!dbUser || !dbUser.isActive) {
+    return res.status(403).json({ error: "Account inactive or not found" });
+  }
+
+  if (!dbUser.isVerified) {
     return res.status(403).json({
       error: "Account verification required before performing this action",
-      verificationStatus: dbUser?.verificationStatus || "UNVERIFIED",
-      requiredDocuments: ROLE_REQUIRED_DOCS[dbUser?.role] || [],
+      verificationStatus: dbUser.verificationStatus || "UNVERIFIED",
+      requiredDocuments: ROLE_REQUIRED_DOCS[dbUser.role] || [],
     });
   }
   next();
@@ -265,23 +369,34 @@ function shapeLoadForRole(load, role) {
   return item;
 }
 
-// 1. Register (with optional document upload & auto-verification)
-router.post("/auth/register", upload.single("document"), async (req, res) => {
+// 1. Register (with rate limit, magic bytes check & auto-verification)
+router.post("/auth/register", rateLimitMiddleware("register", 10, 60_000), upload.single("document"), async (req, res) => {
   try {
     const { email, password, fullName, role, region, docType, documentNumber } = req.body;
     const publicRoles = ["DIRECT_SHIPPER", "BROKER", "DRIVER", "TRUCK_OWNER"];
     const validRegions = Object.keys(REGION_DEFAULTS);
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    if (!email || !password || !fullName || !publicRoles.includes(role)) {
+    if (!email || !emailRegex.test(String(email).trim()) || !password || !fullName || !publicRoles.includes(role)) {
+      if (req.file) safeUnlink(req.file.path);
       return res.status(400).json({ error: "Invalid registration details" });
     }
     if (String(password).length < 8) {
+      if (req.file) safeUnlink(req.file.path);
       return res.status(400).json({ error: "Password must be at least 8 characters" });
+    }
+
+    if (req.file && !verifyFileMagicBytes(req.file.path, req.file.mimetype)) {
+      safeUnlink(req.file.path);
+      return res.status(400).json({ error: "Uploaded file content does not match its file type" });
     }
 
     const normalizedEmail = String(email).toLowerCase().trim();
     const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-    if (existing) return res.status(409).json({ error: "Email already registered" });
+    if (existing) {
+      if (req.file) safeUnlink(req.file.path);
+      return res.status(409).json({ error: "Email already registered" });
+    }
 
     const passwordHash = await bcrypt.hash(password, 12);
     const chosenRegion = validRegions.includes(region) ? region : "NA_USA_CAN";
@@ -317,7 +432,7 @@ router.post("/auth/register", upload.single("document"), async (req, res) => {
           docType: chosenDocType,
           documentNumber: documentNumber ? String(documentNumber).trim() : null,
           fileUrl: `/uploads/${req.file.filename}`,
-          fileName: req.file.originalname,
+          fileName: path.basename(req.file.originalname),
           status: "PENDING",
         },
       });
@@ -337,7 +452,8 @@ router.post("/auth/register", upload.single("document"), async (req, res) => {
       requiredDocuments: ROLE_REQUIRED_DOCS[role] || [],
     });
   } catch (err) {
-    res.status(500).json({ error: err.message || "Registration failed" });
+    if (req.file) safeUnlink(req.file.path);
+    res.status(500).json({ error: "Registration failed" });
   }
 });
 
@@ -346,6 +462,17 @@ router.post("/verification/documents", requireAuth, upload.single("document"), a
   try {
     if (!req.file) {
       return res.status(400).json({ error: "Document file (PDF, JPG, PNG) is required" });
+    }
+
+    if (!verifyFileMagicBytes(req.file.path, req.file.mimetype)) {
+      safeUnlink(req.file.path);
+      return res.status(400).json({ error: "Invalid or forged document file" });
+    }
+
+    const docNum = String(req.body.documentNumber || "").trim();
+    if (!/^[A-Za-z0-9\-/]{5,35}$/.test(docNum)) {
+      safeUnlink(req.file.path);
+      return res.status(400).json({ error: "Valid documentNumber (5-35 characters) is required" });
     }
 
     const chosenDocType = VALID_DOC_TYPES.includes(req.body.docType)
@@ -357,9 +484,9 @@ router.post("/verification/documents", requireAuth, upload.single("document"), a
         userId: req.user.id,
         roleAtUpload: req.user.role,
         docType: chosenDocType,
-        documentNumber: req.body.documentNumber ? String(req.body.documentNumber).trim() : null,
+        documentNumber: docNum,
         fileUrl: `/uploads/${req.file.filename}`,
-        fileName: req.file.originalname,
+        fileName: path.basename(req.file.originalname),
         status: "PENDING",
       },
     });
@@ -369,7 +496,8 @@ router.post("/verification/documents", requireAuth, upload.single("document"), a
 
     res.status(201).json({ document: doc, verification });
   } catch (err) {
-    res.status(400).json({ error: err.message || "Could not upload document" });
+    if (req.file) safeUnlink(req.file.path);
+    res.status(400).json({ error: "Could not upload document" });
   }
 });
 
@@ -398,18 +526,34 @@ router.get("/verification/my-status", requireAuth, async (req, res) => {
   }
 });
 
-// 4. Login
-router.post("/auth/login", async (req, res) => {
+// 4. Login (with Brute-Force Lockout after 5 failed attempts)
+router.post("/auth/login", rateLimitMiddleware("login", 20, 60_000), async (req, res) => {
   try {
-    const { email, password } = req.body;
-    const user = await prisma.user.findUnique({ where: { email: String(email || "").toLowerCase().trim() } });
+    const normEmail = String(req.body.email || "").toLowerCase().trim();
+    const failRec = loginFailures.get(normEmail) || { count: 0, lockUntil: 0 };
+
+    if (failRec.lockUntil && Date.now() < failRec.lockUntil) {
+      return res.status(429).json({ error: "Account temporarily locked due to repeated failed login attempts" });
+    }
+
+    const user = await prisma.user.findUnique({ where: { email: normEmail } });
     if (!user || !user.isActive) {
       return res.status(401).json({ error: "Invalid credentials or account disabled" });
     }
 
-    const ok = await bcrypt.compare(String(password || ""), user.passwordHash);
-    if (!ok) return res.status(401).json({ error: "Invalid credentials" });
+    const ok = await bcrypt.compare(String(req.body.password || ""), user.passwordHash);
+    if (!ok) {
+      failRec.count += 1;
+      if (failRec.count >= 5) {
+        failRec.lockUntil = Date.now() + 15 * 60 * 1000;
+        failRec.count = 0;
+        await logAudit(user.id, "ACCOUNT_LOCKED", "USER", user.id, "Too many failed logins");
+      }
+      loginFailures.set(normEmail, failRec);
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
 
+    loginFailures.delete(normEmail);
     const token = jwt.sign({ userId: user.id, role: user.role }, JWT_SECRET, { expiresIn: "12h" });
     await logAudit(user.id, "LOGIN", "USER", user.id, `Role: ${user.role}`);
 
@@ -431,89 +575,118 @@ router.post("/auth/login", async (req, res) => {
   }
 });
 
-// 5. Create Load
-router.post("/loads", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), requireVerifiedUser, async (req, res) => {
-  try {
-    const {
-      title,
-      cargoType,
-      truckType,
-      region,
-      currency,
-      weightValue,
-      distanceValue,
-      originCountry,
-      destinationCountry,
-      isCrossBorder,
-      borderPoint,
-      pickupLocation,
-      deliveryLocation,
-      scheduledDate,
-      isReturnLoad,
-    } = req.body;
-
-    const chosenRegion = REGION_DEFAULTS[region] ? region : "NA_USA_CAN";
-    const defaults = REGION_DEFAULTS[chosenRegion];
-    const crossBorder =
-      Boolean(isCrossBorder) ||
-      (originCountry &&
-        destinationCountry &&
-        originCountry.trim().toLowerCase() !== destinationCountry.trim().toLowerCase());
-
-    const pricing = calculatePricing({
-      role: req.user.role,
-      distanceValue: Number(distanceValue),
-      weightValue: Number(weightValue),
-      truckType,
-      distanceUnit: defaults.distanceUnit,
-      isCrossBorder: crossBorder,
-    });
-
-    const load = await prisma.load.create({
-      data: {
+// 5. Create Load (with strict numeric & field validation)
+router.post(
+  "/loads",
+  requireAuth,
+  allowRoles("DIRECT_SHIPPER", "BROKER"),
+  requireVerifiedUser,
+  rateLimitMiddleware("create_load", 30, 60_000),
+  async (req, res) => {
+    try {
+      const {
         title,
         cargoType,
         truckType,
-        region: chosenRegion,
-        currency: currency || defaults.currency,
-        distanceUnit: defaults.distanceUnit,
-        weightUnit: defaults.weightUnit,
-        weightValue: Number(weightValue),
-        distanceValue: Number(distanceValue),
-        originCountry: originCountry || "USA",
-        destinationCountry: destinationCountry || originCountry || "USA",
-        isCrossBorder: crossBorder,
-        borderPoint: crossBorder ? borderPoint || "Standard Customs Port" : null,
-        customsStatus: crossBorder ? "PENDING_DOCS" : "NOT_REQUIRED",
+        region,
+        currency,
+        weightValue,
+        distanceValue,
+        originCountry,
+        destinationCountry,
+        isCrossBorder,
+        borderPoint,
         pickupLocation,
         deliveryLocation,
-        scheduledDate: new Date(scheduledDate || Date.now()),
-        isReturnLoad: Boolean(isReturnLoad),
-        shipperId: req.user.id,
-        baseRate: pricing.baseRate,
+        scheduledDate,
+        isReturnLoad,
+      } = req.body;
+
+      const dist = Number(distanceValue);
+      const weight = weightValue === undefined || weightValue === null || weightValue === "" ? 0 : Number(weightValue);
+
+      if (
+        !title ||
+        !String(title).trim() ||
+        !pickupLocation ||
+        !String(pickupLocation).trim() ||
+        !deliveryLocation ||
+        !String(deliveryLocation).trim() ||
+        !Number.isFinite(dist) ||
+        dist <= 0 ||
+        dist > 25000 ||
+        !Number.isFinite(weight) ||
+        weight < 0 ||
+        weight > 500000
+      ) {
+        return res.status(400).json({ error: "Invalid load fields or out-of-range distance/weight" });
+      }
+
+      const chosenRegion = REGION_DEFAULTS[region] ? region : "NA_USA_CAN";
+      const defaults = REGION_DEFAULTS[chosenRegion];
+      const crossBorder =
+        Boolean(isCrossBorder) ||
+        Boolean(
+          originCountry &&
+            destinationCountry &&
+            String(originCountry).trim().toLowerCase() !== String(destinationCountry).trim().toLowerCase()
+        );
+
+      const pricing = calculatePricing({
+        role: req.user.role,
+        distanceValue: dist,
+        weightValue: weight,
+        truckType,
+        distanceUnit: defaults.distanceUnit,
+        isCrossBorder: crossBorder,
+      });
+
+      const load = await prisma.load.create({
+        data: {
+          title: String(title).trim(),
+          cargoType: cargoType ? String(cargoType).trim() : "General",
+          truckType: truckType || "DRY_VAN",
+          region: chosenRegion,
+          currency: currency || defaults.currency,
+          distanceUnit: defaults.distanceUnit,
+          weightUnit: defaults.weightUnit,
+          weightValue: weight,
+          distanceValue: dist,
+          originCountry: originCountry ? String(originCountry).trim() : "USA",
+          destinationCountry: destinationCountry ? String(destinationCountry).trim() : originCountry ? String(originCountry).trim() : "USA",
+          isCrossBorder: crossBorder,
+          borderPoint: crossBorder ? String(borderPoint || "Standard Customs Port").trim() : null,
+          customsStatus: crossBorder ? "PENDING_DOCS" : "NOT_REQUIRED",
+          pickupLocation: String(pickupLocation).trim(),
+          deliveryLocation: String(deliveryLocation).trim(),
+          scheduledDate: scheduledDate ? new Date(scheduledDate) : new Date(),
+          isReturnLoad: Boolean(isReturnLoad),
+          shipperId: req.user.id,
+          baseRate: pricing.baseRate,
+          marginPercent: pricing.marginPercent,
+          marginAmount: pricing.marginAmount,
+          platformFee: pricing.platformFee,
+          driverPayout: pricing.driverPayout,
+        },
+      });
+
+      res.status(201).json({
+        id: load.id,
+        title: load.title,
+        region: load.region,
+        currency: load.currency,
+        isCrossBorder: load.isCrossBorder,
+        status: load.status,
+        baseRate: load.baseRate,
+        rateWithProfit: pricing.rateWithProfit,
         marginPercent: pricing.marginPercent,
         marginAmount: pricing.marginAmount,
-        platformFee: pricing.platformFee,
-        driverPayout: pricing.driverPayout,
-      },
-    });
-
-    res.status(201).json({
-      id: load.id,
-      title: load.title,
-      region: load.region,
-      currency: load.currency,
-      isCrossBorder: load.isCrossBorder,
-      status: load.status,
-      baseRate: load.baseRate,
-      rateWithProfit: pricing.rateWithProfit,
-      marginPercent: pricing.marginPercent,
-      marginAmount: pricing.marginAmount,
-    });
-  } catch (err) {
-    res.status(400).json({ error: "Could not create load" });
+      });
+    } catch (err) {
+      res.status(400).json({ error: "Could not create load" });
+    }
   }
-});
+);
 
 // 6. List Loads
 router.get("/loads", requireAuth, async (req, res) => {
@@ -614,7 +787,7 @@ router.post("/loads/:id/customs", requireAuth, async (req, res) => {
   }
 });
 
-// 8. Edit Load
+// 8. Edit Load (strict field allow-list)
 router.patch("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), async (req, res) => {
   try {
     const load = await prisma.load.findUnique({ where: { id: req.params.id } });
@@ -624,13 +797,21 @@ router.patch("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"), 
       return res.status(400).json({ error: "Cannot edit load after acceptance" });
     }
 
+    const updateData = {};
+    if (req.body.title !== undefined && String(req.body.title).trim()) {
+      updateData.title = String(req.body.title).trim();
+    }
+    if (req.body.cargoType !== undefined && String(req.body.cargoType).trim()) {
+      updateData.cargoType = String(req.body.cargoType).trim();
+    }
+    if (req.body.scheduledDate !== undefined) {
+      const d = new Date(req.body.scheduledDate);
+      if (!Number.isNaN(d.getTime())) updateData.scheduledDate = d;
+    }
+
     const updated = await prisma.load.update({
       where: { id: load.id },
-      data: {
-        title: req.body.title ?? load.title,
-        cargoType: req.body.cargoType ?? load.cargoType,
-        scheduledDate: req.body.scheduledDate ? new Date(req.body.scheduledDate) : load.scheduledDate,
-      },
+      data: updateData,
     });
     res.json(updated);
   } catch (err) {
@@ -655,38 +836,79 @@ router.delete("/loads/:id", requireAuth, allowRoles("DIRECT_SHIPPER", "BROKER"),
   }
 });
 
-// 10. Accept Load
+// 10. Accept Load (Atomic transaction + Idempotency-Key + Race protection)
 router.post("/loads/:id/accept", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"), requireVerifiedUser, async (req, res) => {
   try {
-    const load = await prisma.load.findUnique({ where: { id: req.params.id } });
-    if (!load) return res.status(404).json({ error: "Load not found" });
-    if (load.status !== "AVAILABLE" || load.driverId) {
-      return res.status(409).json({ error: "Load no longer available" });
+    const idemKey = req.headers["idempotency-key"] ? `accept:${req.user.id}:${req.params.id}:${req.headers["idempotency-key"]}` : null;
+    const cached = getIdempotencyRecord(idemKey);
+    if (cached) {
+      return res.status(cached.statusCode).json(cached.payload);
     }
 
-    const updated = await prisma.load.update({
-      where: { id: load.id },
-      data: {
-        status: "ACCEPTED",
-        paymentStatus: "HELD",
-        driverId: req.user.role === "DRIVER" ? req.user.id : req.body.driverId || req.user.id,
-        truckOwnerId: req.user.role === "TRUCK_OWNER" ? req.user.id : null,
-        acceptedAt: new Date(),
-      },
+    const existing = await prisma.load.findUnique({ where: { id: req.params.id } });
+    if (!existing) return res.status(404).json({ error: "Load not found" });
+
+    if (existing.status !== "AVAILABLE" || existing.driverId) {
+      const errPayload = { error: "Load no longer available" };
+      saveIdempotencyRecord(idemKey, 409, errPayload);
+      return res.status(409).json(errPayload);
+    }
+
+    const assignedDriverId = req.user.role === "DRIVER" ? req.user.id : req.body.driverId || req.user.id;
+    const assignedOwnerId = req.user.role === "TRUCK_OWNER" ? req.user.id : null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const claimResult = await tx.load.updateMany({
+        where: {
+          id: existing.id,
+          status: "AVAILABLE",
+          driverId: null,
+        },
+        data: {
+          status: "ACCEPTED",
+          paymentStatus: "HELD",
+          driverId: assignedDriverId,
+          truckOwnerId: assignedOwnerId,
+          acceptedAt: new Date(),
+        },
+      });
+
+      if (claimResult.count === 0) {
+        return null;
+      }
+
+      return tx.load.findUnique({ where: { id: existing.id } });
     });
 
-    await postStageAlert(load.id, req.user.id, `Order ACCEPTED by ${req.user.fullName}. Payment HELD.`);
-    await logAudit(req.user.id, "ACCEPT_LOAD", "LOAD", load.id);
-    res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
+    if (!updated) {
+      const errPayload = { error: "Load was just accepted by another user" };
+      saveIdempotencyRecord(idemKey, 409, errPayload);
+      return res.status(409).json(errPayload);
+    }
+
+    await postStageAlert(updated.id, req.user.id, `Order ACCEPTED by ${req.user.fullName}. Payment HELD.`);
+    await logAudit(req.user.id, "ACCEPT_LOAD", "LOAD", updated.id);
+
+    const okPayload = { id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus };
+    saveIdempotencyRecord(idemKey, 200, okPayload);
+    res.json(okPayload);
   } catch (err) {
     res.status(500).json({ error: "Failed to accept load" });
   }
 });
 
-// 11. Progress Status (Role -> Validation -> Assignment -> Transition)
+// 11. Progress Status (Atomic transaction + Idempotency-Key + Single Invoice Guarantee)
 router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER", "WORKER"), async (req, res) => {
   try {
     const { nextStatus } = req.body || {};
+    const idemKey = req.headers["idempotency-key"]
+      ? `status:${req.user.id}:${req.params.id}:${nextStatus}:${req.headers["idempotency-key"]}`
+      : null;
+
+    const cached = getIdempotencyRecord(idemKey);
+    if (cached) {
+      return res.status(cached.statusCode).json(cached.payload);
+    }
 
     const load = await prisma.load.findUnique({ where: { id: req.params.id } });
     if (!load) return res.status(404).json({ error: "Load not found" });
@@ -711,44 +933,63 @@ router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
     if (nextStatus === "DELIVERED") {
       data.deliveredAt = now;
       data.paymentStatus = "RELEASED";
-      data.invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${load.id.slice(-4).toUpperCase()}`;
+      data.invoiceNumber = load.invoiceNumber || `INV-${Date.now().toString().slice(-6)}-${load.id.slice(-4).toUpperCase()}`;
     }
 
-    const updated = await prisma.load.update({ where: { id: load.id }, data });
+    const updated = await prisma.$transaction(async (tx) => {
+      const moved = await tx.load.updateMany({
+        where: { id: load.id, status: load.status },
+        data,
+      });
+      if (moved.count === 0) return null;
+
+      const freshLoad = await tx.load.findUnique({ where: { id: load.id } });
+
+      if (nextStatus === "DELIVERED") {
+        const marginAmount = Number(
+          freshLoad.marginAmount ?? ((Number(freshLoad.baseRate || 0) * Number(freshLoad.marginPercent || 0)) / 100).toFixed(2)
+        );
+        const invoiceTotalWithProfit = Number((Number(freshLoad.baseRate || 0) + marginAmount).toFixed(2));
+        const fee = Number(freshLoad.platformFee ?? 5);
+
+        await tx.invoice.upsert({
+          where: { loadId: freshLoad.id },
+          update: {
+            totalAmount: invoiceTotalWithProfit,
+            platformFee: fee,
+          },
+          create: {
+            invoiceNumber: freshLoad.invoiceNumber,
+            loadId: freshLoad.id,
+            issuedToId: freshLoad.shipperId,
+            currency: freshLoad.currency,
+            totalAmount: invoiceTotalWithProfit,
+            platformFee: fee,
+          },
+        });
+      }
+
+      return freshLoad;
+    });
+
+    if (!updated) {
+      return res.status(409).json({ error: "Load status changed concurrently. Please refresh." });
+    }
 
     if (nextStatus === "DELIVERED") {
-      const marginAmount = Number(
-        load.marginAmount ?? ((Number(load.baseRate || 0) * Number(load.marginPercent || 0)) / 100).toFixed(2)
-      );
-      const invoiceTotalWithProfit = Number((Number(load.baseRate || 0) + marginAmount).toFixed(2));
-      const fee = Number(load.platformFee ?? 5);
-
-      await prisma.invoice.upsert({
-        where: { loadId: load.id },
-        update: {
-          totalAmount: invoiceTotalWithProfit,
-          platformFee: fee,
-        },
-        create: {
-          invoiceNumber: updated.invoiceNumber,
-          loadId: load.id,
-          issuedToId: load.shipperId,
-          currency: load.currency,
-          totalAmount: invoiceTotalWithProfit,
-          platformFee: fee,
-        },
-      });
       await postStageAlert(
-        load.id,
+        updated.id,
         req.user.id,
-        `Order DELIVERED! Payment RELEASED (${load.currency} ${load.driverPayout}). Invoice ${updated.invoiceNumber} ready.`
+        `Order DELIVERED! Payment RELEASED (${updated.currency} ${updated.driverPayout}). Invoice ${updated.invoiceNumber} ready.`
       );
     } else if (nextStatus === "PICKED_UP") {
-      await postStageAlert(load.id, req.user.id, `Order PICKED UP by ${req.user.fullName}.`);
+      await postStageAlert(updated.id, req.user.id, `Order PICKED UP by ${req.user.fullName}.`);
     }
 
-    await logAudit(req.user.id, `STATUS_${nextStatus}`, "LOAD", load.id);
-    res.json({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
+    await logAudit(req.user.id, `STATUS_${nextStatus}`, "LOAD", updated.id);
+    const okPayload = { id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus };
+    saveIdempotencyRecord(idemKey, 200, okPayload);
+    res.json(okPayload);
   } catch (err) {
     res.status(500).json({ error: "Failed to progress status" });
   }
@@ -758,12 +999,15 @@ router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
 router.post("/location/toggle", requireAuth, allowRoles("DRIVER"), async (req, res) => {
   try {
     const { locationShared, lat, lng } = req.body;
+    const validLat = typeof lat === "number" && Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : null;
+    const validLng = typeof lng === "number" && Number.isFinite(lng) && lng >= -180 && lng <= 180 ? lng : null;
+
     const updated = await prisma.user.update({
       where: { id: req.user.id },
       data: {
         locationShared: Boolean(locationShared),
-        lastLat: locationShared && typeof lat === "number" ? lat : null,
-        lastLng: locationShared && typeof lng === "number" ? lng : null,
+        lastLat: locationShared ? validLat : null,
+        lastLng: locationShared ? validLng : null,
         lastLocAt: locationShared ? new Date() : null,
       },
       select: { id: true, locationShared: true, lastLat: true, lastLng: true },
@@ -806,25 +1050,35 @@ router.post("/loads/:id/messages", requireAuth, upload.single("file"), async (re
       [load.shipperId, load.driverId, load.truckOwnerId].includes(req.user.id);
     if (!canAccess) return res.status(403).json({ error: "Access denied" });
 
+    if (req.file && !verifyFileMagicBytes(req.file.path, req.file.mimetype)) {
+      safeUnlink(req.file.path);
+      return res.status(400).json({ error: "Invalid attachment file signature" });
+    }
+
     const msg = await prisma.loadMessage.create({
       data: {
         loadId: load.id,
         senderId: req.user.id,
-        body: String(req.body.body || "").trim() || (req.file ? `Uploaded document: ${req.file.originalname}` : ""),
+        body: String(req.body.body || "").trim() || (req.file ? `Uploaded document: ${path.basename(req.file.originalname)}` : ""),
         fileUrl: req.file ? `/uploads/${req.file.filename}` : null,
-        fileName: req.file ? req.file.originalname : null,
+        fileName: req.file ? path.basename(req.file.originalname) : null,
       },
     });
     res.status(201).json(msg);
   } catch (err) {
-    res.status(400).json({ error: err.message || "Message failed" });
+    if (req.file) safeUnlink(req.file.path);
+    res.status(400).json({ error: "Message failed" });
   }
 });
 
 // 14. Monthly Ledger
 router.get("/ledger/monthly", requireAuth, async (req, res) => {
   try {
-    const month = req.query.month || new Date().toISOString().slice(0, 7);
+    const month = String(req.query.month || new Date().toISOString().slice(0, 7));
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      return res.status(400).json({ error: "Invalid month format. Use YYYY-MM" });
+    }
+
     const start = new Date(`${month}-01T00:00:00.000Z`);
     const end = new Date(start);
     end.setMonth(end.getMonth() + 1);
@@ -877,12 +1131,15 @@ router.get("/ledger/monthly", requireAuth, async (req, res) => {
 router.post("/admin/workers", requireAuth, allowRoles("SUPER_ADMIN"), async (req, res) => {
   try {
     const { email, password, fullName } = req.body;
+    if (!email || !password || !fullName || String(password).length < 8) {
+      return res.status(400).json({ error: "Valid email, name, and 8+ char password required" });
+    }
     const passwordHash = await bcrypt.hash(password, 12);
     const worker = await prisma.user.create({
       data: {
-        email: email.toLowerCase().trim(),
+        email: String(email).toLowerCase().trim(),
         passwordHash,
-        fullName: fullName.trim(),
+        fullName: String(fullName).trim(),
         role: "WORKER",
         isVerified: true,
         verificationStatus: "VERIFIED",
