@@ -21,6 +21,7 @@ async function requireAuth(req, res, next) {
         id: true,
         email: true,
         fullName: true,
+        companyName: true,
         role: true,
         region: true,
         isActive: true,
