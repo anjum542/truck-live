@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TruckGo — Step 0</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 20px; }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .box { background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+    .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    input, select, button { padding: 8px 10px; border-radius: 6px; border: 1px solid #374151; background: #1f2937; color: #fff; width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+    button { background: #2563eb; border: none; font-weight: bold; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    .hold { background: #451a03; border-color: #b45309; color: #fde68a; }
+    .receipt { background: #ffffff; color: #0f172a; border-radius: 10px; padding: 18px; margin-top: 12px; }
+    .brand-row { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 10px; margin-bottom: 12px; }
+    .hidden { display: none; }
+    @media print {
+      body * { visibility: hidden; }
+      #printArea, #printArea * { visibility: visible; }
+      #printArea { position: fixed; left: 0; top: 0; width: 100%; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div id="holdBox" class="box hold">
+      <b>Status:</b> Launch is on <b>HOLD</b>. Subscriptions &amp; Driver Referral Pool are active.
+    </div>
+
+    <div class="box">
+      <h2>TruckGo — Plans &amp; Quotas</h2>
+      <div id="plansGrid" class="grid"></div>
+    </div>
+
+    <div class="two">
+      <!-- Subscription -->
+      <div class="box">
+        <h3>Subscription Registration</h3>
+        <form id="subForm">
+          <input id="subName" placeholder="Name or Company" required />
+          <input id="subEmail" type="email" placeholder="Email" required />
+          <select id="subRole">
+            <option value="SHIPPER">Shipper ($99)</option>
+            <option value="BROKER">Broker ($69)</option>
+            <option value="TRUCK_OWNER">Truck Owner ($39)</option>
+            <option value="DRIVER">Driver (Free)</option>
+          </select>
+          <input id="subRef" placeholder="Driver Referral Code (optional)" />
+          <button type="submit">Join Subscription</button>
+        </form>
+        <div id="subMsg"></div>
+      </div>
+
+      <!-- Auto Rate + Branded Receipt -->
+      <div class="box">
+        <h3>Auto Rate Tool &amp; TruckGo Receipt</h3>
+        <form id="rateForm">
+          <input id="origin" placeholder="Origin (e.g. Chicago, IL)" required />
+          <input id="destination" placeholder="Destination (e.g. Miami, FL)" required />
+          <input id="miles" type="number" step="0.1" min="1" placeholder="Miles" required />
+          <select id="rateRole">
+            <option value="SHIPPER">Shipper</option>
+            <option value="BROKER">Broker</option>
+            <option value="TRUCK_OWNER">Truck Owner</option>
+            <option value="DRIVER">Driver (Fee Hidden)</option>
+          </select>
+          <button type="submit">Calculate &amp; Make Receipt</button>
+        </form>
+        <div id="receiptBox" class="hidden"></div>
+      </div>
+    </div>
+
+    <div class="two">
+      <!-- Driver Top Referral Pool -->
+      <div class="box">
+        <h3>Driver Top Referral Pool ($10,000)</h3>
+        <p style="font-size:13px;color:#9ca3af;">Top referrers among the first 10,000 drivers.</p>
+        <div id="driversList"></div>
+      </div>
+
+      <!-- Upcoming Features -->
+      <div class="box">
+        <h3>Upcoming Features (After Launch)</h3>
+        <div id="upcomingList"></div>
+      </div>
+    </div>
+
+    <!-- Founder vs Team Control -->
+    <div class="box">
+      <h3>Founder vs. Team Access</h3>
+      <form id="staffForm" class="two">
+        <input id="staffEmail" placeholder="founder@truckgo.local or team@truckgo.local" required />
+        <input id="staffPass" type="password" placeholder="Password" required />
+        <button type="submit">Login</button>
+      </form>
+      <div id="staffPanel" class="hidden"></div>
+    </div>
+  </div>
+
+  <script>
+    let staffToken = null;
+    let staffInfo = null;
+
+    async function loadOverview() {
+      const res = await fetch('/api/overview');
+      const data = await res.json();
+
+      document.getElementById('holdBox').innerHTML = data.isLaunched
+        ? '<b>Status:</b> Platform Launch is <b>ENABLED</b>.'
+        : '<b>Status:</b> Launch is on <b>HOLD</b>. Subscriptions &amp; Driver Referral Pool are active.';
+
+      document.getElementById('plansGrid').innerHTML = Object.entries(data.quotas).map(([k, p]) => `
+        <div class="box" style="margin:0;">
+          <b>${p.title}</b><br/>
+          <small>${p.badge}</small><br/>
+          <small>Spots left: ${p.remaining} / ${p.quota}</small>
+        </div>
+      `).join('');
+
+      document.getElementById('driversList').innerHTML = data.topDrivers.length
+        ? data.topDrivers.map((d, i) => `<div>#${i + 1} ${d.name} (${d.referralCode}) — <b>${d.referrals}</b> referrals</div>`).join('')
+        : '<small>No driver referrals yet.</small>';
+
+      document.getElementById('upcomingList').innerHTML = data.upcomingFeatures
+        .map(f => `<div style="margin-bottom:8px;"><b>${f.title}</b> [${f.status}]<br/><small style="color:#9ca3af;">${f.desc}</small></div>`)
+        .join('');
+    }
+
+    document.getElementById('subForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('subName').value,
+          email: document.getElementById('subEmail').value,
+          role: document.getElementById('subRole').value,
+          refCode: document.getElementById('subRef').value,
+        }),
+      });
+      const out = await res.json();
+      document.getElementById('subMsg').innerHTML = res.ok
+        ? `<span style="color:#34d399;">${out.message}${out.user.referralCode ? ' • Code: <b>' + out.user.referralCode + '</b>' : ''}</span>`
+        : `<span style="color:#f87171;">${out.error}</span>`;
+      if (res.ok) { e.target.reset(); loadOverview(); }
+    });
+
+    document.getElementById('rateForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/auto-rate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          origin: document.getElementById('origin').value,
+          destination: document.getElementById('destination').value,
+          miles: document.getElementById('miles').value,
+          role: document.getElementById('rateRole').value,
+        }),
+      });
+      const out = await res.json();
+      const box = document.getElementById('receiptBox');
+      box.classList.remove('hidden');
+      if (!res.ok) { box.innerHTML = `<div style="color:#f87171;">${out.error}</div>`; return; }
+
+      const r = out.receipt;
+      box.innerHTML = `
+        <div id="printArea" class="receipt">
+          <div class="brand-row">
+            <svg width="34" height="34" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="36" height="36" rx="8" fill="#0f172a"/>
+              <path d="M6 21H21V14H6V21Z" fill="#2563eb"/>
+              <path d="M21 16H26L29 19V23H21V16Z" fill="#38bdf8"/>
+              <circle cx="11.5" cy="24.5" r="2.5" fill="#fff"/>
+              <circle cx="25" cy="24.5" r="2.5" fill="#fff"/>
+            </svg>
+            <div>
+              <div style="font-weight:800;font-size:17px;">${r.brand}</div>
+              <div style="font-size:11px;color:#475569;">Receipt #${r.receiptNo} • ${r.date}</div>
+            </div>
+          </div>
+          <div><b>Route:</b> ${r.origin} → ${r.destination} (${r.miles} mi)</div>
+          <div><b>Role:</b> ${r.role}</div>
+          <div><b>Freight:</b> $${r.freightAmount.toFixed(2)}</div>
+          <div><b>Platform Fee:</b> ${r.feeHidden ? 'Hidden' : '$' + r.feeAmount.toFixed(2) + ' (' + r.feePercent + '%)'}</div>
+          <button type="button" class="no-print" onclick="window.print()" style="margin-top:10px;">Print Receipt</button>
+        </div>
+      `;
+    });
+
+    document.getElementById('staffForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/staff/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('staffEmail').value,
+          password: document.getElementById('staffPass').value,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok) { alert(out.error); return; }
+      staffToken = out.token;
+      staffInfo = out.staff;
+      renderStaffPanel();
+    });
+
+    async function renderStaffPanel() {
+      const panel = document.getElementById('staffPanel');
+      panel.classList.remove('hidden');
+
+      const subsRes = await fetch('/api/staff/subscribers', { headers: { 'x-staff-token': staffToken } });
+      const subsData = await subsRes.json();
+
+      let founderSection = '';
+      if (staffInfo.role === 'FOUNDER') {
+        const logsRes = await fetch('/api/founder/audit-logs', { headers: { 'x-staff-token': staffToken } });
+        const logsData = await logsRes.json();
+        founderSection = `
+          <div class="box">
+            <b>FOUNDER Controls</b><br/><br/>
+            <button type="button" onclick="setLaunch(true)" style="width:auto;display:inline-block;">Enable Launch</button>
+            <button type="button" onclick="setLaunch(false)" style="width:auto;display:inline-block;background:#b45309;">Hold Launch</button>
+            <div style="margin-top:10px;"><b>Audit Log:</b></div>
+            ${(logsData.auditLogs || []).map(l => `<div><small>[${l.actorRole}] ${l.actorEmail} — ${l.action} (${l.time})</small></div>`).join('')}
+          </div>
+        `;
+      }
+
+      panel.innerHTML = `
+        <div>Logged in as: <b>${staffInfo.name} (${staffInfo.role})</b></div>
+        ${founderSection}
+        <div class="box">
+          <b>Subscribers (${(subsData.subscribers || []).length})</b>
+          ${(subsData.subscribers || []).map(u => `<div><small>${u.name} (${u.role}) — Spot #${u.spotNumber}</small></div>`).join('')}
+        </div>
+      `;
+    }
+
+    async function setLaunch(val) {
+      await fetch('/api/founder/toggle-launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-staff-token': staffToken },
+        body: JSON.stringify({ isLaunched: val }),
+      });
+      await loadOverview();
+      await renderStaffPanel();
+    }
+
+    loadOverview();
+  </script>
+</body>
+</html>
