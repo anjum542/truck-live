@@ -46,9 +46,19 @@
     <div id="dashboard" class="hidden">
       <div id="founderControls" class="box hidden">
         <h3>FOUNDER Master Controls</h3>
-        <p style="font-size:13px;color:#9ca3af;">Only the FOUNDER can toggle launch hold or inspect full audit logs.</p>
+        <p style="font-size:13px;color:#9ca3af;">Only the FOUNDER can toggle launch hold, manage TEAM accounts, or inspect audit logs.</p>
         <button type="button" onclick="toggleLaunch(true)">Enable Launch</button>
         <button type="button" class="warn" onclick="toggleLaunch(false)">Hold Launch</button>
+
+        <hr style="border-color:#1f2937;margin:14px 0;" />
+        <h4>Create TEAM Member (Limited Access)</h4>
+        <form id="createTeamForm">
+          <input id="teamName" placeholder="Team Member Name" required />
+          <input id="teamEmail" type="email" placeholder="Team Email" required />
+          <input id="teamPass" type="password" minlength="6" placeholder="Password (min 6 chars)" required />
+          <button type="submit">Add TEAM Account</button>
+        </form>
+        <div id="teamListBox" style="margin-top:10px;"></div>
       </div>
 
       <div class="box">
@@ -100,6 +110,23 @@
       refreshData();
     });
 
+    document.getElementById('createTeamForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/founder/team', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-staff-token': token },
+        body: JSON.stringify({
+          name: document.getElementById('teamName').value,
+          email: document.getElementById('teamEmail').value,
+          password: document.getElementById('teamPass').value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error || 'Could not add team member'); return; }
+      e.target.reset();
+      refreshData();
+    });
+
     async function refreshData() {
       const subsRes = await fetch('/api/staff/subscribers', {
         headers: { 'x-staff-token': token },
@@ -113,6 +140,20 @@
       }
 
       if (staff && staff.role === 'FOUNDER') {
+        const teamRes = await fetch('/api/founder/team', { headers: { 'x-staff-token': token } });
+        if (teamRes.ok) {
+          const teamData = await teamRes.json();
+          const team = teamData.team || [];
+          document.getElementById('teamListBox').innerHTML = team.map(t => `
+            <div class="log-row">
+              <b>${t.name}</b> (${t.email}) — <span>${t.isActive ? 'ACTIVE' : 'DISABLED'}</span>
+              <button type="button" onclick="setTeamStatus(${t.id}, ${!t.isActive})" style="padding:4px 8px;font-size:12px;margin-left:8px;">
+                ${t.isActive ? 'Disable' : 'Enable'}
+              </button>
+            </div>
+          `).join('');
+        }
+
         const logsRes = await fetch('/api/founder/audit-logs', {
           headers: { 'x-staff-token': token },
         });
@@ -124,6 +165,15 @@
             : '<div style="color:#9ca3af;">No audit entries yet.</div>';
         }
       }
+    }
+
+    async function setTeamStatus(id, isActive) {
+      await fetch(`/api/founder/team/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-staff-token': token },
+        body: JSON.stringify({ isActive }),
+      });
+      refreshData();
     }
 
     async function toggleLaunch(isLaunched) {
