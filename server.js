@@ -12,9 +12,6 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/truckgo',
 });
 
-// ==========================================
-// 1. MASTER CONFIG (HOLD UNTIL LAUNCH)
-// ==========================================
 const CONFIG = {
   IS_LAUNCHED: false,
   PLANS: {
@@ -23,7 +20,7 @@ const CONFIG = {
       quota: 500,
       subscription: 99,
       standardFee: 10,
-      discount: 4, // 6% فیس پہلے 3 ماہ کے لیے
+      discount: 4,
       promoDays: 90,
       badge: '$99/mo • 4% discount (6% fee) for 3 mos',
     },
@@ -32,7 +29,7 @@ const CONFIG = {
       quota: 1500,
       subscription: 69,
       standardFee: 5,
-      discount: 2, // 3% فیس پہلے 3 ماہ کے لیے
+      discount: 2,
       promoDays: 90,
       badge: '$69/mo • 2% discount (3% fee) for 3 mos',
     },
@@ -41,7 +38,7 @@ const CONFIG = {
       quota: 2500,
       subscription: 39,
       standardFee: 5,
-      discount: 5, // 0% فیس (فری) پہلے 3 ماہ کے لیے
+      discount: 5,
       promoDays: 90,
       badge: '$39/mo • 0% (FREE) order fee for 3 mos',
     },
@@ -49,7 +46,7 @@ const CONFIG = {
       title: 'Driver',
       quota: 10000,
       subscription: 0,
-      prizePool: 10000, // سب سے زیادہ ریفرلز لانے والوں کے لیے
+      prizePool: 10000,
       badge: 'FREE • $10,000 Top Referral Pool',
     },
   },
@@ -81,7 +78,6 @@ function getWeightMultiplier(weightLbs) {
   return 1.12;
 }
 
-// STAFF ACCOUNTS (Founder vs Team)
 const STAFF = [
   { id: 1, name: 'Founder', email: 'founder@truckgo.local', password: 'founder123', role: 'FOUNDER', isActive: true },
   { id: 2, name: 'Team Member', email: 'team@truckgo.local', password: 'team123', role: 'TEAM', isActive: true },
@@ -117,9 +113,6 @@ function getStaffFromHeader(req) {
   }
 }
 
-// ==========================================
-// 2. ROUTES
-// ==========================================
 app.get('/api/overview', async (req, res) => {
   try {
     const settingsRes = await pool.query(`SELECT is_platform_launched FROM platform_settings WHERE id = 1`);
@@ -321,7 +314,6 @@ app.get('/api/staff/subscribers', async (req, res) => {
   }
 });
 
-// FOUNDER ONLY: Create a limited TEAM account
 app.post('/api/founder/team', async (req, res) => {
   const staff = getStaffFromHeader(req);
   if (!staff || staff.role !== 'FOUNDER') {
@@ -353,7 +345,6 @@ app.post('/api/founder/team', async (req, res) => {
   });
 });
 
-// FOUNDER ONLY: List TEAM members & toggle active state
 app.get('/api/founder/team', async (req, res) => {
   const staff = getStaffFromHeader(req);
   if (!staff || staff.role !== 'FOUNDER') {
@@ -380,7 +371,6 @@ app.patch('/api/founder/team/:id/status', async (req, res) => {
   res.json({ member: { id: target.id, name: target.name, email: target.email, role: target.role, isActive: target.isActive } });
 });
 
-// Founder Only: Toggle Launch Hold
 app.post('/api/founder/toggle-launch', async (req, res) => {
   const staff = getStaffFromHeader(req);
   if (!staff || staff.role !== 'FOUNDER') {
@@ -399,7 +389,6 @@ app.post('/api/founder/toggle-launch', async (req, res) => {
   }
 });
 
-// Founder Only: View Audit Log
 app.get('/api/founder/audit-logs', async (req, res) => {
   const staff = getStaffFromHeader(req);
   if (!staff || staff.role !== 'FOUNDER') {
@@ -417,4 +406,4 @@ app.get('/api/founder/audit-logs', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => console.log(`TruckGo PostgreSQL server running at http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`TruckGo server running at http://localhost:${PORT}`));
