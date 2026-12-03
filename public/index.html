@@ -37,7 +37,6 @@
     </div>
 
     <div class="two">
-      <!-- Subscription -->
       <div class="box">
         <h3>Subscription Registration</h3>
         <form id="subForm">
@@ -55,7 +54,6 @@
         <div id="subMsg"></div>
       </div>
 
-      <!-- Auto Rate + Branded Receipt -->
       <div class="box">
         <h3>Auto Rate Tool &amp; TruckGo Receipt</h3>
         <form id="rateForm">
@@ -82,21 +80,18 @@
     </div>
 
     <div class="two">
-      <!-- Driver Top Referral Pool -->
       <div class="box">
         <h3>Driver Top Referral Pool ($10,000)</h3>
         <p style="font-size:13px;color:#9ca3af;">Top referrers among the first 10,000 drivers.</p>
         <div id="driversList"></div>
       </div>
 
-      <!-- Upcoming Features -->
       <div class="box">
         <h3>Upcoming Features (After Launch)</h3>
         <div id="upcomingList"></div>
       </div>
     </div>
 
-    <!-- Founder vs Team Control -->
     <div class="box">
       <h3>Founder vs. Team Access</h3>
       <form id="staffForm" class="two">
@@ -195,8 +190,8 @@
           <div><b>Equipment:</b> ${r.equipmentType}</div>
           <div><b>Weight:</b> ${Number(r.weightLbs).toLocaleString()} lbs</div>
           <div><b>Role:</b> ${r.role}</div>
-          <div><b>Freight:</b> $${r.freightAmount.toFixed(2)}</div>
-          <div><b>Platform Fee:</b> ${r.feeHidden ? 'Hidden' : '$' + r.feeAmount.toFixed(2) + ' (' + r.feePercent + '%)'}</div>
+          <div><b>Invoice A (Freight):</b> $${r.freightAmount.toFixed(2)}</div>
+          <div><b>Invoice B (Platform Fee):</b> ${r.feeHidden ? 'Hidden' : '$' + r.feeAmount.toFixed(2) + ' (' + r.feePercent + '% after ' + r.discountPercent + '% promo off ' + r.standardFeePercent + '% base)'}</div>
           <button type="button" class="no-print" onclick="window.print()" style="margin-top:10px;">Print Receipt</button>
         </div>
       `;
