@@ -8,7 +8,6 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = process.env.PORT || 3000;
 
-// PostgreSQL Connection (Local یا بعد میں Railway DATABASE_URL کے ساتھ)
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/truckgo',
 });
@@ -17,7 +16,7 @@ const pool = new Pool({
 // 1. MASTER CONFIG (HOLD UNTIL LAUNCH)
 // ==========================================
 const CONFIG = {
-  IS_LAUNCHED: false, // لانچ تک ہولڈ؛ سبسکرپشن اور ریفرل فعال
+  IS_LAUNCHED: false,
   PLANS: {
     SHIPPER: {
       title: 'Shipper',
@@ -84,8 +83,8 @@ function getWeightMultiplier(weightLbs) {
 
 // STAFF ACCOUNTS (Founder vs Team)
 const STAFF = [
-  { id: 1, name: 'Founder', email: 'founder@truckgo.local', password: 'founder123', role: 'FOUNDER' },
-  { id: 2, name: 'Team Member', email: 'team@truckgo.local', password: 'team123', role: 'TEAM' },
+  { id: 1, name: 'Founder', email: 'founder@truckgo.local', password: 'founder123', role: 'FOUNDER', isActive: true },
+  { id: 2, name: 'Team Member', email: 'team@truckgo.local', password: 'team123', role: 'TEAM', isActive: true },
 ];
 
 async function addAudit(actor, action, targetType = null, targetId = null, details = {}) {
@@ -112,7 +111,7 @@ function getStaffFromHeader(req) {
   if (!token) return null;
   try {
     const decoded = JSON.parse(Buffer.from(token, 'base64').toString('utf8'));
-    return STAFF.find((s) => s.id === decoded.id && s.role === decoded.role) || null;
+    return STAFF.find((s) => s.id === decoded.id && s.role === decoded.role && s.isActive !== false) || null;
   } catch {
     return null;
   }
@@ -160,7 +159,6 @@ app.get('/api/overview', async (req, res) => {
   }
 });
 
-// سبسکرپشن رجسٹریشن (PostgreSQL میں محفوظ)
 app.post('/api/subscribe', async (req, res) => {
   const client = await pool.connect();
   try {
@@ -226,7 +224,6 @@ app.post('/api/subscribe', async (req, res) => {
   }
 });
 
-// Auto Rate + Equipment + Weight + TruckGo Receipt Data (PostgreSQL میں محفوظ)
 app.post('/api/auto-rate', async (req, res) => {
   try {
     const { origin, destination, miles, role, equipmentType, weightLbs } = req.body;
@@ -245,6 +242,8 @@ app.post('/api/auto-rate', async (req, res) => {
     const baseRatePerMile = 3.0;
     const freightAmount = Number((dist * baseRatePerMile * equipFactor * weightFactor).toFixed(2));
 
+    let standardFeePercent = 0;
+    let discountPercent = 0;
     let feePercent = 0;
     let feeAmount = 0;
     let feeHidden = false;
@@ -253,7 +252,9 @@ app.post('/api/auto-rate', async (req, res) => {
       feeHidden = true;
     } else {
       const p = CONFIG.PLANS[activeRole];
-      feePercent = Math.max(0, (p.standardFee || 0) - (p.discount || 0));
+      standardFeePercent = p.standardFee || 0;
+      discountPercent = p.discount || 0;
+      feePercent = Math.max(0, standardFeePercent - discountPercent);
       feeAmount = Number(((freightAmount * feePercent) / 100).toFixed(2));
     }
 
@@ -281,6 +282,8 @@ app.post('/api/auto-rate', async (req, res) => {
       role: activeRole,
       freightAmount,
       feeHidden,
+      standardFeePercent,
+      discountPercent,
       feePercent,
       feeAmount,
     };
@@ -291,21 +294,19 @@ app.post('/api/auto-rate', async (req, res) => {
   }
 });
 
-// Staff Login (Founder vs Team)
 app.post('/api/staff/login', async (req, res) => {
   const { email, password } = req.body;
   const staff = STAFF.find(
-    (s) => s.email.toLowerCase() === String(email || '').trim().toLowerCase() && s.password === password
+    (s) => s.email.toLowerCase() === String(email || '').trim().toLowerCase() && s.password === password && s.isActive !== false
   );
   if (!staff) {
-    return res.status(401).json({ error: 'Invalid staff login.' });
+    return res.status(401).json({ error: 'Invalid or inactive staff login.' });
   }
   const token = Buffer.from(JSON.stringify({ id: staff.id, role: staff.role })).toString('base64');
   await addAudit(staff, 'STAFF_LOGIN', 'staff', staff.id);
   res.json({ token, staff: { id: staff.id, name: staff.name, email: staff.email, role: staff.role } });
 });
 
-// Team + Founder: View subscribers
 app.get('/api/staff/subscribers', async (req, res) => {
   const staff = getStaffFromHeader(req);
   if (!staff) return res.status(403).json({ error: 'Staff access required.' });
@@ -318,6 +319,65 @@ app.get('/api/staff/subscribers', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// FOUNDER ONLY: Create a limited TEAM account
+app.post('/api/founder/team', async (req, res) => {
+  const staff = getStaffFromHeader(req);
+  if (!staff || staff.role !== 'FOUNDER') {
+    return res.status(403).json({ error: 'Only FOUNDER can create TEAM accounts.' });
+  }
+  const { name, email, password } = req.body;
+  if (!name || !email || !password || String(password).length < 6) {
+    return res.status(400).json({ error: 'Name, email, and password (min 6 chars) are required.' });
+  }
+
+  const cleanEmail = String(email).trim().toLowerCase();
+  if (STAFF.some((s) => s.email.toLowerCase() === cleanEmail)) {
+    return res.status(409).json({ error: 'Staff email already exists.' });
+  }
+
+  const newTeam = {
+    id: STAFF.length ? Math.max(...STAFF.map((s) => s.id)) + 1 : 1,
+    name: String(name).trim(),
+    email: cleanEmail,
+    password: String(password),
+    role: 'TEAM',
+    isActive: true,
+  };
+  STAFF.push(newTeam);
+
+  await addAudit(staff, 'CREATE_TEAM_MEMBER', 'staff', newTeam.id, { email: newTeam.email, role: 'TEAM' });
+  res.status(201).json({
+    member: { id: newTeam.id, name: newTeam.name, email: newTeam.email, role: newTeam.role, isActive: newTeam.isActive },
+  });
+});
+
+// FOUNDER ONLY: List TEAM members & toggle active state
+app.get('/api/founder/team', async (req, res) => {
+  const staff = getStaffFromHeader(req);
+  if (!staff || staff.role !== 'FOUNDER') {
+    return res.status(403).json({ error: 'Only FOUNDER can manage TEAM accounts.' });
+  }
+  const teamList = STAFF
+    .filter((s) => s.role === 'TEAM')
+    .map((s) => ({ id: s.id, name: s.name, email: s.email, role: s.role, isActive: s.isActive !== false }));
+  res.json({ team: teamList });
+});
+
+app.patch('/api/founder/team/:id/status', async (req, res) => {
+  const staff = getStaffFromHeader(req);
+  if (!staff || staff.role !== 'FOUNDER') {
+    return res.status(403).json({ error: 'Only FOUNDER can change TEAM status.' });
+  }
+  const targetId = Number(req.params.id);
+  const target = STAFF.find((s) => s.id === targetId && s.role === 'TEAM');
+  if (!target) {
+    return res.status(404).json({ error: 'TEAM member not found.' });
+  }
+  target.isActive = Boolean(req.body.isActive);
+  await addAudit(staff, 'TOGGLE_TEAM_STATUS', 'staff', target.id, { email: target.email, isActive: target.isActive });
+  res.json({ member: { id: target.id, name: target.name, email: target.email, role: target.role, isActive: target.isActive } });
 });
 
 // Founder Only: Toggle Launch Hold
