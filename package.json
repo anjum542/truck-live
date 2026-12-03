@@ -1,7 +1,7 @@
 {
   "name": "truckgo-app",
   "version": "1.0.0",
-  "description": "TruckGo US Freight SaaS - PostgreSQL Connected",
+  "description": "TruckGo US Freight SaaS Platform",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
