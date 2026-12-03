@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TG TruckGo — Global Freight Marketplace</title>
+  <title>TG TruckGo — Europe-First Freight Marketplace</title>
   <style>
     :root {
       --bg-dark: #070d16;
@@ -154,35 +154,71 @@
       background: #131d31;
       color: #e2e8f0;
     }
+    .summary-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+      font-size: 14px;
+    }
+    .summary-row.total {
+      border-bottom: none;
+      font-weight: 700;
+      font-size: 16px;
+      color: #fb923c;
+      padding-top: 10px;
+    }
+    .invoice-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .invoice-box {
+      background: #0b1324;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
       <span class="tg-logo">TG</span>
-      <span>TruckGo</span>
+      <span id="ui-brand-title">TruckGo</span>
     </div>
-    <div id="user-bar" style="color: var(--text-muted); font-size: 14px;">Not signed in</div>
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <select id="ui-lang" onchange="applyLanguageUI()">
+        <option value="en" selected>English (EN)</option>
+        <option value="pt">Português (PT)</option>
+        <option value="es">Español (ES)</option>
+      </select>
+      <div id="user-bar" style="color: var(--text-muted); font-size: 14px;">Not signed in</div>
+    </div>
   </header>
 
   <div class="container">
     <div id="auth-section" class="card">
-      <div class="hero-tag">Direct Shipper &amp; Broker to Driver &amp; Fleet Marketplace</div>
+      <div class="hero-tag">Europe-First (EUROPE_UK_NO) • SaaS Freight Marketplace</div>
       <h3>Sign In or Create Account</h3>
       <div class="grid">
         <input id="auth-email" type="email" placeholder="Email" autocomplete="email" />
         <input id="auth-password" type="password" placeholder="Password (min 8 chars)" autocomplete="current-password" />
         <input id="auth-name" type="text" placeholder="Full Name" />
-        <input id="auth-company" type="text" placeholder="Company Name (Optional)" />
+        <input id="auth-company" type="text" placeholder="Company Name" />
+        <input id="auth-phone" type="tel" placeholder="Phone (e.g., +49... or +351...)" />
+        <input id="auth-reg-id" type="text" placeholder="EU VAT / Business / Carrier Reg ID" />
         <select id="auth-role">
-          <option value="DIRECT_SHIPPER">Direct Shipper</option>
+          <option value="DIRECT_SHIPPER" selected>Direct Shipper</option>
           <option value="BROKER">Broker</option>
           <option value="DRIVER">Driver</option>
           <option value="TRUCK_OWNER">Truck Owner / Carrier</option>
         </select>
         <select id="auth-region">
+          <option value="EUROPE_UK_NO" selected>Europe, UK &amp; Norway (Default)</option>
           <option value="NA_USA_CAN">USA &amp; Canada</option>
-          <option value="EUROPE_UK_NO">Europe, UK &amp; Norway</option>
           <option value="ARAB_GCC">Arab Countries</option>
           <option value="AUSTRALIA">Australia</option>
           <option value="CHINA">China</option>
@@ -200,6 +236,7 @@
         <div>
           <span class="badge" id="active-role-badge"></span>
           <span class="badge" id="active-region-badge"></span>
+          <span class="badge intl" id="active-verify-badge">UNVERIFIED</span>
           <span id="active-user-name" style="margin-left:8px; font-weight:bold;"></span>
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
@@ -209,6 +246,20 @@
           </button>
           <input id="ledger-month" type="month" onchange="loadAll()" />
           <button type="button" class="danger" onclick="logout()">Sign Out</button>
+        </div>
+      </div>
+
+      <!-- AUTO-VERIFICATION & ANTI-FRAUD IDENTITY CARD -->
+      <div id="auto-verify-card" class="card">
+        <h3>Auto-Verification &amp; Anti-Fraud Identity Check</h3>
+        <div class="grid">
+          <input id="ver-reg-id" placeholder="Business / VAT / License ID (e.g., DE123456789)" />
+          <input id="ver-doc-num" placeholder="Document Number (5-35 chars)" />
+          <input id="ver-face-b64" placeholder="Live Face Frame Snapshot (Base64 / Capture)" />
+          <button type="button" onclick="runAutoVerifyNow()">Run Auto-Verification</button>
+        </div>
+        <div id="ver-status-box" class="route-box">
+          Complete registration ID and live face verification to unlock load posting without 403 blocks.
         </div>
       </div>
 
@@ -278,24 +329,24 @@
         <div id="role-pricing-note" class="role-note"></div>
       </div>
 
-      <!-- POST LOAD ONLY FOR DIRECT_SHIPPER & BROKER (AUTO RATE SHOWN DURING POSTING) -->
+      <!-- POST LOAD ONLY FOR DIRECT_SHIPPER & BROKER (EUROPE FIRST DEFAULT) -->
       <div id="post-load-card" class="card hidden">
         <h3>Post Load (Shipper / Broker Auto Rate on Post)</h3>
         <div class="grid">
           <input id="l-title" placeholder="Load Title" />
           <input id="l-cargo" placeholder="Cargo Type" />
-          <select id="l-region" onchange="previewAutoQuote()">
+          <select id="l-region" onchange="syncRegionCurrencyAndQuote()">
+            <option value="EUROPE_UK_NO" selected>Europe, UK &amp; Norway (km / kg)</option>
             <option value="NA_USA_CAN">USA &amp; Canada (miles / lbs)</option>
-            <option value="EUROPE_UK_NO">Europe, UK &amp; Norway (km / kg)</option>
             <option value="ARAB_GCC">Arab Countries (km / kg)</option>
             <option value="AUSTRALIA">Australia (km / kg)</option>
             <option value="CHINA">China (km / kg)</option>
             <option value="RUSSIA">Russia (km / kg)</option>
           </select>
-          <select id="l-currency">
+          <select id="l-currency" onchange="refreshSendBreakdown()">
+            <option value="EUR" selected>EUR (€)</option>
             <option value="USD">USD ($)</option>
-            <option value="CAD">CAD (C$)</option>
-            <option value="EUR">EUR (€)</option>
+            <option value="CAD">CAD (CA$)</option>
             <option value="GBP">GBP (£)</option>
             <option value="NOK">NOK (kr)</option>
             <option value="AED">AED</option>
@@ -311,13 +362,13 @@
             <option value="FLATBED">Flatbed</option>
             <option value="LARGE">Heavy / Multi-Axle</option>
           </select>
-          <input id="l-weight" type="number" placeholder="Weight (lbs or kg)" oninput="previewAutoQuote()" />
+          <input id="l-weight" type="number" placeholder="Weight (kg or lbs)" oninput="previewAutoQuote()" />
           <input id="l-dist" type="number" placeholder="Distance (optional — auto-estimated by route)" oninput="previewAutoQuote()" />
-          <input id="l-origin-country" placeholder="Origin Country (e.g., USA, Germany)" />
-          <input id="l-dest-country" placeholder="Destination Country (e.g., Canada, Norway)" />
+          <input id="l-origin-country" placeholder="Origin Country (e.g., Germany, Portugal)" />
+          <input id="l-dest-country" placeholder="Destination Country (e.g., Spain, France)" />
           <input id="l-border" placeholder="Border / Customs Crossing (if cross-border)" />
-          <input id="l-pickup" placeholder="Pickup City / Terminal" oninput="previewAutoQuote()" />
-          <input id="l-delivery" placeholder="Delivery City / Terminal" oninput="previewAutoQuote()" />
+          <input id="l-pickup" placeholder="Pickup City / Terminal (e.g., Berlin)" oninput="previewAutoQuote()" />
+          <input id="l-delivery" placeholder="Delivery City / Terminal (e.g., Munich)" oninput="previewAutoQuote()" />
           <input id="l-date" type="datetime-local" />
           <label style="display:flex; align-items:center; gap:6px;">
             <input id="l-cross" type="checkbox" onchange="previewAutoQuote()" /> International / Cross-Border
@@ -334,11 +385,72 @@
         </div>
       </div>
 
+      <!-- SEND / STRIPE CONNECT SPLIT PAYMENT, ZERO HIDDEN DEDUCTIONS & COMPLIANCE -->
+      <div id="send-payment-card" class="card" style="border:1px solid rgba(249,115,22,0.45);">
+        <h3 id="ui-send-title">Send &amp; Marketplace Split Checkout (Stripe Connect)</h3>
+
+        <div class="grid">
+          <input id="pay-carrier-name" placeholder="Carrier Name (e.g., Iberia Fleet)" />
+          <input id="pay-carrier-acct" placeholder="Carrier Stripe Connected Account ID (acct_...)" />
+          <input id="pay-net-payout" type="number" step="0.01" value="850.00" placeholder="Carrier Net Payout" oninput="refreshSendBreakdown()" />
+          <input id="pay-platform-fee" type="number" step="0.01" value="5.00" placeholder="TruckGo Platform Fee" oninput="refreshSendBreakdown()" />
+        </div>
+
+        <h4 id="ui-compliance-title" style="margin:14px 0 8px 0; color:#fff;">European Compliance &amp; Transport Documents (US/CA Ready)</h4>
+        <div class="grid">
+          <input id="doc-cmr" placeholder="CMR Waybill Number (EU)" />
+          <input id="doc-egt" placeholder="Portuguese e-GT Code (PT)" />
+          <input id="doc-license" placeholder="Carrier License Number" />
+          <input id="doc-insurance" placeholder="Insurance Policy Number" />
+          <input id="doc-bol" placeholder="BOL Number (US/CA Ready)" />
+          <input id="doc-pod" placeholder="POD Reference (US/CA Ready)" />
+        </div>
+
+        <div id="zero-hidden-breakdown" class="route-box">
+          <div id="ui-breakdown-heading" style="font-weight:700; margin-bottom:6px;">Transparent Cost Breakdown (Zero Hidden Deductions)</div>
+          <div class="summary-row">
+            <span id="ui-lbl-net">Carrier Net Payout</span>
+            <strong id="bd-net">€850.00 EUR</strong>
+          </div>
+          <div class="summary-row">
+            <span id="ui-lbl-fee">TruckGo Platform Fee</span>
+            <strong id="bd-fee">€5.00 EUR</strong>
+          </div>
+          <div class="summary-row">
+            <span id="ui-lbl-iva">Applicable Tax / EU IVA</span>
+            <strong id="bd-iva">€1.15 EUR</strong>
+          </div>
+          <div class="summary-row total">
+            <span id="ui-lbl-total">Total Amount</span>
+            <strong id="bd-total">€856.15 EUR</strong>
+          </div>
+          <div id="bd-stripe-note" style="font-size:12px; color:#94a3b8; margin-top:8px;">
+            Stripe Connect Split: Carrier net payout routes to carrier connected account; platform fee + tax routes to TruckGo account.
+          </div>
+        </div>
+
+        <label style="display:flex; align-items:flex-start; gap:8px; margin-top:12px; font-size:13px; color:#e2e8f0;">
+          <input id="direct-contract-checkbox" type="checkbox" style="margin-top:3px;" />
+          <span id="ui-contract-text">
+            The transport contract is directly between Shipper and Carrier. TruckGo acts solely as a software marketplace.
+          </span>
+        </label>
+
+        <div style="margin-top:12px;">
+          <button type="button" id="btn-send-confirm" onclick="submitSendPayment()">Send &amp; Generate Dual Invoices</button>
+        </div>
+
+        <div id="dual-invoices-output" class="invoice-grid hidden">
+          <div class="invoice-box" id="inv-a-box"></div>
+          <div class="invoice-box" id="inv-b-box"></div>
+        </div>
+      </div>
+
       <div class="card" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
         <select id="filter-region" onchange="loadLoads()">
           <option value="">All Regions</option>
-          <option value="NA_USA_CAN">USA &amp; Canada</option>
           <option value="EUROPE_UK_NO">Europe, UK &amp; Norway</option>
+          <option value="NA_USA_CAN">USA &amp; Canada</option>
           <option value="ARAB_GCC">Arab Countries</option>
           <option value="AUSTRALIA">Australia</option>
           <option value="CHINA">China</option>
@@ -446,6 +558,197 @@
     </div>
   </div>
 
+  <script src="/i18n-checkout.js"></script>
   <script src="/receipt-alerts.js"></script>
+  <script>
+    function applyLanguageUI() {
+      const ui = window.TruckGoUI;
+      if (!ui) return;
+      const lang = document.getElementById("ui-lang")?.value || "en";
+      document.documentElement.lang = lang;
+
+      const setTxt = (id, key) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = ui.t(lang, key);
+      };
+
+      setTxt("ui-brand-title", "brand");
+      setTxt("ui-breakdown-heading", "zeroHiddenTitle");
+      setTxt("ui-lbl-net", "carrierNetPayout");
+      setTxt("ui-lbl-fee", "platformFee");
+      setTxt("ui-lbl-iva", "ivaTax");
+      setTxt("ui-lbl-total", "totalAmount");
+      setTxt("ui-compliance-title", "complianceSectionTitle");
+      setTxt("ui-contract-text", "directContractCheckbox");
+      setTxt("btn-send-confirm", "sendAndBook");
+
+      const setPh = (id, key) => {
+        const el = document.getElementById(id);
+        if (el) el.placeholder = ui.t(lang, key);
+      };
+      setPh("doc-cmr", "cmrLabel");
+      setPh("doc-egt", "egtLabel");
+      setPh("doc-license", "carrierLicenseLabel");
+      setPh("doc-insurance", "insuranceLabel");
+      setPh("doc-bol", "bolLabel");
+      setPh("doc-pod", "podLabel");
+
+      refreshSendBreakdown();
+    }
+
+    function refreshSendBreakdown() {
+      const ui = window.TruckGoUI;
+      if (!ui) return;
+      const currency = document.getElementById("l-currency")?.value || "EUR";
+      const net = Number(document.getElementById("pay-net-payout")?.value || 0);
+      const fee = Number(document.getElementById("pay-platform-fee")?.value ?? 5);
+      const bd = ui.calculateCheckoutBreakdown({
+        carrierNetPayout: net,
+        platformFee: fee,
+        currency
+      });
+
+      const elNet = document.getElementById("bd-net");
+      const elFee = document.getElementById("bd-fee");
+      const elIva = document.getElementById("bd-iva");
+      const elTot = document.getElementById("bd-total");
+
+      if (elNet) elNet.textContent = ui.formatMoney(bd.carrierNetPayout, bd.currency);
+      if (elFee) elFee.textContent = ui.formatMoney(bd.platformFee, bd.currency);
+      if (elIva) elIva.textContent = ui.formatMoney(bd.ivaAmount, bd.currency);
+      if (elTot) elTot.textContent = ui.formatMoney(bd.totalAmount, bd.currency);
+    }
+
+    function syncRegionCurrencyAndQuote() {
+      const region = document.getElementById("l-region")?.value || "EUROPE_UK_NO";
+      const curSel = document.getElementById("l-currency");
+      if (curSel) {
+        if (region === "EUROPE_UK_NO") curSel.value = "EUR";
+        else if (region === "NA_USA_CAN") curSel.value = "USD";
+      }
+      refreshSendBreakdown();
+      if (typeof previewAutoQuote === "function") previewAutoQuote();
+    }
+
+    async function runAutoVerifyNow() {
+      const token = localStorage.getItem("tg_token") || "";
+      const box = document.getElementById("ver-status-box");
+      const regId = document.getElementById("ver-reg-id")?.value?.trim() || "";
+      const docNum = document.getElementById("ver-doc-num")?.value?.trim() || regId;
+      const faceSnapshot = document.getElementById("ver-face-b64")?.value?.trim() || "";
+
+      if (!token) {
+        if (box) box.textContent = "Please sign in first to run auto-verification.";
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/verification/documents", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token
+          },
+          body: JSON.stringify({
+            businessRegistration: regId,
+            documentNumber: docNum,
+            faceSnapshot
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        const statusText = data.verification?.verificationStatus || (res.ok ? "VERIFIED" : "UNVERIFIED");
+        const badge = document.getElementById("active-verify-badge");
+        if (badge) badge.textContent = statusText;
+        if (box) {
+          box.textContent = res.ok
+            ? `Auto-Verification Status: ${statusText}. Load posting is now unlocked.`
+            : `Verification check: ${data.error || "Provide valid registration ID or upload document."}`;
+        }
+        if (res.ok && typeof loadAll === "function") loadAll();
+      } catch (_e) {
+        if (box) box.textContent = "Network error while running auto-verification.";
+      }
+    }
+
+    async function submitSendPayment() {
+      const ui = window.TruckGoUI;
+      const lang = document.getElementById("ui-lang")?.value || "en";
+      const accepted = document.getElementById("direct-contract-checkbox")?.checked;
+
+      if (!accepted) {
+        alert(ui ? ui.t(lang, "contractRequiredError") : "Please accept the direct contract terms.");
+        return;
+      }
+
+      const payload = {
+        directContractAccepted: true,
+        carrierName: document.getElementById("pay-carrier-name")?.value?.trim() || "Verified Carrier",
+        carrierStripeAccountId: document.getElementById("pay-carrier-acct")?.value?.trim() || null,
+        carrierNetPayout: Number(document.getElementById("pay-net-payout")?.value || 0),
+        platformFee: Number(document.getElementById("pay-platform-fee")?.value ?? 5),
+        currency: document.getElementById("l-currency")?.value || "EUR",
+        region: document.getElementById("l-region")?.value || "EUROPE_UK_NO",
+        cmrNumber: document.getElementById("doc-cmr")?.value?.trim() || null,
+        eGtReference: document.getElementById("doc-egt")?.value?.trim() || null,
+        carrierLicense: document.getElementById("doc-license")?.value?.trim() || null,
+        insurancePolicy: document.getElementById("doc-insurance")?.value?.trim() || null,
+        bolNumber: document.getElementById("doc-bol")?.value?.trim() || null,
+        podReference: document.getElementById("doc-pod")?.value?.trim() || null
+      };
+
+      const token = localStorage.getItem("tg_token") || "";
+      let result = null;
+
+      if (token) {
+        const res = await fetch("/api/payments/send", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token
+          },
+          body: JSON.stringify(payload)
+        }).catch(() => null);
+        if (res && res.ok) {
+          result = await res.json().catch(() => null);
+        }
+      }
+
+      if (!result && ui) {
+        const bd = ui.calculateCheckoutBreakdown(payload);
+        const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+        result = {
+          breakdown: bd,
+          invoices: {
+            invoiceA: {
+              invoiceNumber: `TG-FRT-${code}`,
+              type: "CARRIER_TO_SHIPPER_FREIGHT_RECEIPT",
+              freightAmount: bd.carrierNetPayout,
+              currency: bd.currency
+            },
+            invoiceB: {
+              invoiceNumber: `TG-FEE-${code}`,
+              type: "TRUCKGO_TO_USER_PLATFORM_FEE_INVOICE",
+              platformFee: bd.platformFee,
+              ivaAmount: bd.ivaAmount,
+              totalFeeWithTax: Number((bd.platformFee + bd.ivaAmount).toFixed(2)),
+              currency: bd.currency
+            }
+          }
+        };
+      }
+
+      const wrap = document.getElementById("dual-invoices-output");
+      const boxA = document.getElementById("inv-a-box");
+      const boxB = document.getElementById("inv-b-box");
+      if (wrap && boxA && boxB && result && ui) {
+        wrap.classList.remove("hidden");
+        boxA.innerHTML = `<strong>${ui.t(lang, "invoiceATitle")}</strong><br/>No: ${result.invoices.invoiceA.invoiceNumber}<br/>Freight Amount: <strong>${ui.formatMoney(result.invoices.invoiceA.freightAmount, result.invoices.invoiceA.currency)}</strong>`;
+        boxB.innerHTML = `<strong>${ui.t(lang, "invoiceBTitle")}</strong><br/>No: ${result.invoices.invoiceB.invoiceNumber}<br/>Fee: ${ui.formatMoney(result.invoices.invoiceB.platformFee, result.invoices.invoiceB.currency)} + IVA: ${ui.formatMoney(result.invoices.invoiceB.ivaAmount, result.invoices.invoiceB.currency)}<br/>Total Fee: <strong>${ui.formatMoney(result.invoices.invoiceB.totalFeeWithTax, result.invoices.invoiceB.currency)}</strong>`;
+      }
+    }
+
+    refreshSendBreakdown();
+    applyLanguageUI();
+  </script>
 </body>
 </html>
