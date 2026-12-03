@@ -1,4 +1,5 @@
 const express = require("express");
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const multer = require("multer");
@@ -7,6 +8,7 @@ const fs = require("fs");
 const { requireAuth, allowRoles, JWT_SECRET, prisma } = require("../middleware/auth");
 
 const router = express.Router();
+const IDENTITY_PEPPER = process.env.IDENTITY_PEPPER || "change-this-in-production-env";
 
 const uploadDir = path.join(__dirname, "../../uploads");
 if (!fs.existsSync(uploadDir)) {
@@ -118,13 +120,42 @@ function safeUnlink(filePath) {
   }
 }
 
+function normalizePhone(phone = "") {
+  return String(phone).replace(/[^\d+]/g, "").trim();
+}
+
+function normalizeDocId(id = "") {
+  return String(id).replace(/[^A-Za-z0-9]/g, "").toUpperCase().trim();
+}
+
+function hashValue(prefix, rawValue) {
+  const clean = String(rawValue || "").trim();
+  if (!clean) return null;
+  return crypto.createHmac("sha256", IDENTITY_PEPPER).update(`${prefix}:${clean}`).digest("hex");
+}
+
+function hashImageBase64(dataUrlOrBase64 = "") {
+  const clean = String(dataUrlOrBase64).replace(/^data:image\/\w+;base64,/, "").trim();
+  if (!clean || clean.length < 200) return null;
+  return crypto.createHash("sha256").update(clean).digest("hex");
+}
+
+function isSuspiciousDummyId(cleanId = "") {
+  if (!cleanId || cleanId.length < 5) return true;
+  const blockedPatterns = [
+    /^(.)\1+$/,
+    /^(12345+|00000+|99999+|TEST+|DEMO+|FAKE+|NONE+|NULL+)$/i,
+  ];
+  return blockedPatterns.some((rx) => rx.test(cleanId));
+}
+
 const REGION_DEFAULTS = {
-  NA_USA_CAN: { currency: "USD", distanceUnit: "miles", weightUnit: "lbs" },
-  EUROPE_UK_NO: { currency: "EUR", distanceUnit: "km", weightUnit: "kg" },
-  ARAB_GCC: { currency: "AED", distanceUnit: "km", weightUnit: "kg" },
-  AUSTRALIA: { currency: "AUD", distanceUnit: "km", weightUnit: "kg" },
-  CHINA: { currency: "CNY", distanceUnit: "km", weightUnit: "kg" },
-  RUSSIA: { currency: "RUB", distanceUnit: "km", weightUnit: "kg" },
+  EUROPE_UK_NO: { currency: "EUR", distanceUnit: "km", weightUnit: "kg", ivaRate: 0.23 },
+  NA_USA_CAN: { currency: "USD", distanceUnit: "miles", weightUnit: "lbs", ivaRate: 0.0 },
+  ARAB_GCC: { currency: "AED", distanceUnit: "km", weightUnit: "kg", ivaRate: 0.05 },
+  AUSTRALIA: { currency: "AUD", distanceUnit: "km", weightUnit: "kg", ivaRate: 0.1 },
+  CHINA: { currency: "CNY", distanceUnit: "km", weightUnit: "kg", ivaRate: 0.13 },
+  RUSSIA: { currency: "RUB", distanceUnit: "km", weightUnit: "kg", ivaRate: 0.2 },
 };
 
 const ROLE_REQUIRED_DOCS = {
@@ -200,7 +231,6 @@ function inferRouteDistance(pickupLocation, deliveryLocation, region, distanceUn
 
   if (p === d) return distanceUnit === "miles" ? 25 : 40;
 
-  // Deterministic location-to-location estimate when distance input is omitted
   let hash = 0;
   const pair = `${p}=>${d}`;
   for (let i = 0; i < pair.length; i += 1) {
@@ -277,7 +307,6 @@ function calculatePricing({
   const dist = Math.max(0, Number(distanceValue || 0));
   const distKm = toKm(dist, distanceUnit);
 
-  // Oil / Fuel auto rate adjustment (up when currentFuelPrice > baseFuelPrice, down when lower)
   const baseFuel = Math.max(0.01, Number(config.baseFuelPrice ?? 1.6));
   const currFuel = Math.max(0, Number(config.currentFuelPrice ?? baseFuel));
   const fuelDeltaPct = ((currFuel - baseFuel) / baseFuel) * 100;
@@ -297,7 +326,6 @@ function calculatePricing({
   const marginAmount = Number(((baseRate * marginPercent) / 100).toFixed(2));
   const rateWithProfit = Number((baseRate + marginAmount).toFixed(2));
 
-  // Admin-configurable fee by distance range (default: <= 200 km -> 2, > 200 km -> 5)
   const feeThresholdKm = Math.max(1, Number(config.feeThresholdKm ?? 200));
   const shortRangeFee = Math.max(0, Number(config.shortRangeFee ?? 2));
   const longRangeFee = Math.max(0, Number(config.longRangeFee ?? 5));
@@ -321,6 +349,93 @@ function calculatePricing({
   };
 }
 
+function buildTransparentPaymentBreakdown({
+  carrierNetPayout = 0,
+  platformFee = 5,
+  currency = "EUR",
+  region = "EUROPE_UK_NO",
+  carrierStripeAccountId = null,
+}) {
+  const chosenRegion = REGION_DEFAULTS[region] ? region : "EUROPE_UK_NO";
+  const regCfg = REGION_DEFAULTS[chosenRegion];
+  const chosenCurrency = ["EUR", "USD", "CAD"].includes(currency) ? currency : regCfg.currency;
+
+  const net = Number(Number(carrierNetPayout || 0).toFixed(2));
+  const fee = Number(Number(platformFee ?? 5).toFixed(2));
+  const ivaRate = regCfg.ivaRate ?? 0.23;
+  const ivaAmount = Number((fee * ivaRate).toFixed(2));
+  const totalAmount = Number((net + fee + ivaAmount).toFixed(2));
+
+  return {
+    currency: chosenCurrency,
+    carrierNetPayout: net,
+    platformFee: fee,
+    ivaRate,
+    ivaAmount,
+    totalAmount,
+    hiddenDeductions: 0,
+    stripeConnect: {
+      mode: "SOFTWARE_MARKETPLACE_SPLIT",
+      carrierConnectedAccount: carrierStripeAccountId,
+      carrierTransferAmount: net,
+      platformFeeRetained: fee,
+      platformTaxRetained: ivaAmount,
+    },
+  };
+}
+
+function buildComplianceAndContract(body = {}) {
+  const directContractAccepted = Boolean(body.directContractAccepted);
+  const compliance = {
+    cmrNumber: body.cmrNumber ? String(body.cmrNumber).trim() : null,
+    eGtReference: body.eGtReference ? String(body.eGtReference).trim() : null,
+    carrierLicense: body.carrierLicense ? normalizeDocId(body.carrierLicense) : null,
+    insurancePolicy: body.insurancePolicy ? String(body.insurancePolicy).trim() : null,
+    bolNumber: body.bolNumber ? String(body.bolNumber).trim() : null,
+    podReference: body.podReference ? String(body.podReference).trim() : null,
+  };
+
+  return {
+    directContractAccepted,
+    directContractAcceptedAt: directContractAccepted ? new Date().toISOString() : null,
+    contractStatement:
+      "The transport contract is directly between Shipper and Carrier. TruckGo acts solely as a software marketplace.",
+    compliance,
+  };
+}
+
+function generateDualInvoices({ breakdown, carrierName, shipperName, payerRole, compliance }) {
+  const suffix = crypto.randomBytes(3).toString("hex").toUpperCase();
+  const issuedAt = new Date().toISOString();
+
+  const invoiceA = {
+    invoiceNumber: `TG-FRT-${suffix}`,
+    type: "CARRIER_TO_SHIPPER_FREIGHT_RECEIPT",
+    issuedAt,
+    from: carrierName || "Carrier",
+    to: shipperName || "Shipper",
+    freightAmount: breakdown.carrierNetPayout,
+    currency: breakdown.currency,
+    compliance,
+  };
+
+  const invoiceB = {
+    invoiceNumber: `TG-FEE-${suffix}`,
+    type: "TRUCKGO_TO_USER_PLATFORM_FEE_INVOICE",
+    issuedAt,
+    from: "TruckGo Marketplace",
+    to: shipperName || "Marketplace User",
+    role: payerRole || "DIRECT_SHIPPER",
+    platformFee: breakdown.platformFee,
+    ivaRate: breakdown.ivaRate,
+    ivaAmount: breakdown.ivaAmount,
+    totalFeeWithTax: Number((breakdown.platformFee + breakdown.ivaAmount).toFixed(2)),
+    currency: breakdown.currency,
+  };
+
+  return { invoiceA, invoiceB };
+}
+
 async function postStageAlert(loadId, actorId, stageText) {
   await prisma.loadMessage.create({
     data: { loadId, senderId: actorId, body: stageText, isSystemMsg: true },
@@ -333,7 +448,7 @@ async function logAudit(actorId, action, targetType, targetId, details = "") {
   });
 }
 
-async function autoVerifyUserDocuments(userId, actorId = null) {
+async function autoVerifyUserDocuments(userId, actorId = null, extraInput = {}) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: { documents: true },
@@ -345,8 +460,12 @@ async function autoVerifyUserDocuments(userId, actorId = null) {
 
   for (const doc of user.documents) {
     const isAllowedType = VALID_DOC_TYPES.includes(doc.docType);
+    const cleanDocNum = normalizeDocId(doc.documentNumber || "");
     const hasValidNumber =
-      typeof doc.documentNumber === "string" && docNumberRegex.test(doc.documentNumber.trim());
+      typeof doc.documentNumber === "string" &&
+      docNumberRegex.test(doc.documentNumber.trim()) &&
+      !isSuspiciousDummyId(cleanDocNum);
+
     const fullDiskPath = doc.fileUrl ? path.join(uploadDir, path.basename(doc.fileUrl)) : null;
     const fileLooksReal =
       fullDiskPath &&
@@ -364,7 +483,7 @@ async function autoVerifyUserDocuments(userId, actorId = null) {
         where: { id: doc.id },
         data: {
           status: "VERIFIED",
-          reviewNote: "Auto-verified after document number & file signature check",
+          reviewNote: "Auto-verified after document signature, number & anti-dummy check",
           reviewedById: actorId || user.id,
           reviewedAt: new Date(),
         },
@@ -373,13 +492,17 @@ async function autoVerifyUserDocuments(userId, actorId = null) {
   }
 
   const refreshedDocs = await prisma.userDocument.findMany({ where: { userId } });
+  const hasRealVerifiedDoc = refreshedDocs.some((d) => d.status === "VERIFIED");
   const allRequiredVerified =
     requiredDocs.length > 0 &&
     requiredDocs.every((reqType) =>
       refreshedDocs.some((d) => d.docType === reqType && d.status === "VERIFIED")
     );
 
-  const nextStatus = allRequiredVerified
+  const faceHash = hashImageBase64(extraInput.faceSnapshot || extraInput.faceImageBase64 || "");
+  const autoVerified = allRequiredVerified || (hasRealVerifiedDoc && Boolean(faceHash));
+
+  const nextStatus = autoVerified
     ? "VERIFIED"
     : refreshedDocs.length > 0
       ? "PENDING_REVIEW"
@@ -389,8 +512,8 @@ async function autoVerifyUserDocuments(userId, actorId = null) {
     where: { id: userId },
     data: {
       verificationStatus: nextStatus,
-      isVerified: allRequiredVerified,
-      verifiedAt: allRequiredVerified ? user.verifiedAt || new Date() : null,
+      isVerified: autoVerified,
+      verifiedAt: autoVerified ? user.verifiedAt || new Date() : null,
       rejectionReason: null,
     },
     select: {
@@ -415,7 +538,7 @@ async function requireVerifiedUser(req, res, next) {
     return res.status(403).json({ error: "Account inactive or not found" });
   }
 
-  if (!dbUser.isVerified) {
+  if (!dbUser.isVerified && dbUser.verificationStatus !== "VERIFIED") {
     return res.status(403).json({
       error: "Account verification required before performing this action",
       verificationStatus: dbUser.verificationStatus || "UNVERIFIED",
@@ -538,7 +661,7 @@ const loadIncludes = {
 
 router.post("/auth/register", rateLimitMiddleware("register", 10, 60_000), upload.single("document"), async (req, res) => {
   try {
-    const { email, password, fullName, companyName, role, region, docType, documentNumber } = req.body;
+    const { email, password, fullName, companyName, role, region, docType, documentNumber, phone } = req.body;
     const publicRoles = ["DIRECT_SHIPPER", "BROKER", "DRIVER", "TRUCK_OWNER"];
     const validRegions = Object.keys(REGION_DEFAULTS);
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -564,18 +687,39 @@ router.post("/auth/register", rateLimitMiddleware("register", 10, 60_000), uploa
       return res.status(409).json({ error: "Email already registered" });
     }
 
+    const cleanPhone = normalizePhone(phone);
+    if (cleanPhone && cleanPhone.length >= 6) {
+      const existingPhone = await prisma.user.findFirst({ where: { phone: cleanPhone } }).catch(() => null);
+      if (existingPhone) {
+        if (req.file) safeUnlink(req.file.path);
+        return res.status(409).json({ error: "Phone number already registered" });
+      }
+    }
+
+    const cleanDocNum = normalizeDocId(documentNumber);
+    if (cleanDocNum && !isSuspiciousDummyId(cleanDocNum)) {
+      const existingDoc = await prisma.userDocument.findFirst({ where: { documentNumber: cleanDocNum } }).catch(() => null);
+      if (existingDoc) {
+        if (req.file) safeUnlink(req.file.path);
+        return res.status(409).json({ error: "Registration / document ID already registered" });
+      }
+    }
+
     const passwordHash = await bcrypt.hash(password, 12);
-    const chosenRegion = validRegions.includes(region) ? region : "NA_USA_CAN";
+    const chosenRegion = validRegions.includes(region) ? region : "EUROPE_UK_NO";
+
+    const userCreateData = {
+      email: normalizedEmail,
+      passwordHash,
+      fullName: String(fullName).trim(),
+      companyName: companyName && String(companyName).trim() ? String(companyName).trim() : null,
+      role,
+      region: chosenRegion,
+    };
+    if (cleanPhone) userCreateData.phone = cleanPhone;
 
     const createdUser = await prisma.user.create({
-      data: {
-        email: normalizedEmail,
-        passwordHash,
-        fullName: String(fullName).trim(),
-        companyName: companyName && String(companyName).trim() ? String(companyName).trim() : null,
-        role,
-        region: chosenRegion,
-      },
+      data: userCreateData,
       select: {
         id: true,
         email: true,
@@ -598,7 +742,7 @@ router.post("/auth/register", rateLimitMiddleware("register", 10, 60_000), uploa
           userId: createdUser.id,
           roleAtUpload: role,
           docType: chosenDocType,
-          documentNumber: documentNumber ? String(documentNumber).trim() : null,
+          documentNumber: cleanDocNum || (documentNumber ? String(documentNumber).trim() : null),
           fileUrl: `/uploads/${req.file.filename}`,
           fileName: path.basename(req.file.originalname),
           status: "PENDING",
@@ -607,7 +751,7 @@ router.post("/auth/register", rateLimitMiddleware("register", 10, 60_000), uploa
       await logAudit(createdUser.id, "UPLOAD_VERIFICATION_DOC", "DOCUMENT", doc.id, chosenDocType);
     }
 
-    const verification = await autoVerifyUserDocuments(createdUser.id, createdUser.id);
+    const verification = await autoVerifyUserDocuments(createdUser.id, createdUser.id, req.body);
     const token = jwt.sign({ userId: createdUser.id, role: createdUser.role }, JWT_SECRET, { expiresIn: "12h" });
 
     res.status(201).json({
@@ -637,9 +781,10 @@ router.post("/verification/documents", requireAuth, upload.single("document"), a
     }
 
     const docNum = String(req.body.documentNumber || "").trim();
-    if (!/^[A-Za-z0-9\-/]{5,35}$/.test(docNum)) {
+    const cleanDocNum = normalizeDocId(docNum);
+    if (!/^[A-Za-z0-9\-/]{5,35}$/.test(docNum) || isSuspiciousDummyId(cleanDocNum)) {
       safeUnlink(req.file.path);
-      return res.status(400).json({ error: "Valid documentNumber (5-35 characters) is required" });
+      return res.status(400).json({ error: "Valid non-dummy documentNumber (5-35 characters) is required" });
     }
 
     const chosenDocType = VALID_DOC_TYPES.includes(req.body.docType)
@@ -658,7 +803,7 @@ router.post("/verification/documents", requireAuth, upload.single("document"), a
       },
     });
 
-    const verification = await autoVerifyUserDocuments(req.user.id, req.user.id);
+    const verification = await autoVerifyUserDocuments(req.user.id, req.user.id, req.body);
     await logAudit(req.user.id, "AUTO_VERIFY_DOC", "DOCUMENT", doc.id, chosenDocType);
 
     res.status(201).json({ document: doc, verification });
@@ -741,7 +886,6 @@ router.post("/auth/login", rateLimitMiddleware("login", 20, 60_000), async (req,
   }
 });
 
-// Live location-to-location + oil/fuel rate preview
 router.post("/pricing/quote", requireAuth, async (req, res) => {
   try {
     const {
@@ -754,7 +898,7 @@ router.post("/pricing/quote", requireAuth, async (req, res) => {
       isCrossBorder,
     } = req.body || {};
 
-    const chosenRegion = REGION_DEFAULTS[region] ? region : req.user.region || "NA_USA_CAN";
+    const chosenRegion = REGION_DEFAULTS[region] ? region : req.user.region || "EUROPE_UK_NO";
     const defaults = REGION_DEFAULTS[chosenRegion];
     const config = await getActivePricingConfig();
     const routeRate = await findMatchingRouteRate(pickupLocation, deliveryLocation);
@@ -779,6 +923,20 @@ router.post("/pricing/quote", requireAuth, async (req, res) => {
       routeRate,
     });
 
+    const isCarrier = req.user.role === "DRIVER" || req.user.role === "TRUCK_OWNER";
+    const safeQuote = isCarrier
+      ? {
+          platformFee: quote.platformFee,
+          feeRangeKm: quote.feeRangeKm,
+          driverPayout: quote.driverPayout,
+          distanceKm: quote.distanceKm,
+          fuelDeltaPct: quote.fuelDeltaPct,
+          currentFuelPrice: quote.currentFuelPrice,
+          baseFuelPrice: quote.baseFuelPrice,
+          routeRateApplied: quote.routeRateApplied,
+        }
+      : quote;
+
     res.json({
       pickupLocation: String(pickupLocation || "").trim(),
       deliveryLocation: String(deliveryLocation || "").trim(),
@@ -788,7 +946,7 @@ router.post("/pricing/quote", requireAuth, async (req, res) => {
       weightUnit: defaults.weightUnit,
       distanceValue: dist,
       weightValue: weight,
-      ...quote,
+      ...safeQuote,
     });
   } catch (_err) {
     res.status(500).json({ error: "Failed to calculate rate quote" });
@@ -821,7 +979,7 @@ router.post(
         isReturnLoad,
       } = req.body;
 
-      const chosenRegion = REGION_DEFAULTS[region] ? region : "NA_USA_CAN";
+      const chosenRegion = REGION_DEFAULTS[region] ? region : "EUROPE_UK_NO";
       const defaults = REGION_DEFAULTS[chosenRegion];
       const config = await getActivePricingConfig();
       const routeRate = await findMatchingRouteRate(pickupLocation, deliveryLocation);
@@ -882,14 +1040,14 @@ router.post(
           weightUnit: defaults.weightUnit,
           weightValue: weight,
           distanceValue: dist,
-          originCountry: originCountry ? String(originCountry).trim() : "USA",
+          originCountry: originCountry ? String(originCountry).trim() : "Germany",
           destinationCountry: destinationCountry
             ? String(destinationCountry).trim()
             : originCountry
               ? String(originCountry).trim()
-              : "USA",
+              : "Germany",
           isCrossBorder: crossBorder,
-          borderPoint: crossBorder ? String(borderPoint || "Standard Customs Port").trim() : null,
+          borderPoint: crossBorder ? String(borderPoint || "EU Customs / Border").trim() : null,
           customsStatus: crossBorder ? "PENDING_DOCS" : "NOT_REQUIRED",
           pickupLocation: String(pickupLocation).trim(),
           deliveryLocation: String(deliveryLocation).trim(),
@@ -927,6 +1085,43 @@ router.post(
     }
   }
 );
+
+router.post("/payments/send", requireAuth, async (req, res) => {
+  try {
+    const contractAndCompliance = buildComplianceAndContract(req.body || {});
+    if (!contractAndCompliance.directContractAccepted) {
+      return res.status(400).json({
+        error:
+          "You must confirm that the transport contract is directly between Shipper and Carrier and TruckGo acts solely as a software marketplace.",
+      });
+    }
+
+    const breakdown = buildTransparentPaymentBreakdown({
+      carrierNetPayout: req.body?.carrierNetPayout,
+      platformFee: req.body?.platformFee ?? 5,
+      currency: req.body?.currency || "EUR",
+      region: req.body?.region || req.user.region || "EUROPE_UK_NO",
+      carrierStripeAccountId: req.body?.carrierStripeAccountId || null,
+    });
+
+    const invoices = generateDualInvoices({
+      breakdown,
+      carrierName: req.body?.carrierName || "Verified Carrier",
+      shipperName: req.user.companyName || req.user.fullName,
+      payerRole: req.user.role,
+      compliance: contractAndCompliance.compliance,
+    });
+
+    res.status(200).json({
+      status: "CONFIRMED",
+      breakdown,
+      contract: contractAndCompliance,
+      invoices,
+    });
+  } catch (_err) {
+    res.status(500).json({ error: "Failed to process marketplace payment split" });
+  }
+});
 
 router.get("/loads", requireAuth, async (req, res) => {
   try {
@@ -1263,7 +1458,6 @@ router.post("/loads/:id/status", requireAuth, allowRoles("DRIVER", "TRUCK_OWNER"
   }
 });
 
-// Truck Owner Fleet & Overview Endpoints
 router.get("/trucks", requireAuth, allowRoles("TRUCK_OWNER", "SUPER_ADMIN"), async (req, res) => {
   try {
     const where = req.user.role === "SUPER_ADMIN" && req.query.ownerId ? { ownerId: String(req.query.ownerId) } : { ownerId: req.user.id };
@@ -1590,7 +1784,6 @@ router.get("/ledger/monthly", requireAuth, async (req, res) => {
   }
 });
 
-// Admin pricing, oil/fuel rate, distance fee range & route rates
 router.get("/admin/pricing", requireAuth, allowRoles("SUPER_ADMIN"), async (_req, res) => {
   try {
     const config = await getActivePricingConfig();
