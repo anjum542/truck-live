@@ -7,6 +7,7 @@ const { Pool } = require('pg');
 const { applySecurityShield } = require('./security');
 const {
   createEscrowHold,
+  settleEscrowHold,
   resolveLiveRouteDistance,
   formatGpsPing,
 } = require('./integrations');
@@ -1012,14 +1013,22 @@ app.post('/api/loads/:loadCode/complete', async (req, res) => {
   }
 
   const totalCredited = Number((commissionAmount + carrierPlatformFee).toFixed(2));
+  const settlement = await settleEscrowHold({
+    holdId: mem?.escrowHoldId || null,
+    amountUsd: totalCredited,
+    referenceCode: loadCode,
+  });
+
   await addAudit(null, 'DELIVERY_COMPLETED_SETTLED', 'load', loadCode, {
     commissionAmount,
     carrierPlatformFee,
     totalCredited,
+    settlement,
   });
 
   res.json({
     message: `Delivery completed! Commission ($${commissionAmount.toFixed(2)}) + Load Fee ($${carrierPlatformFee.toFixed(2)}) = $${totalCredited.toFixed(2)} credited.`,
+    settlement,
   });
 });
 
