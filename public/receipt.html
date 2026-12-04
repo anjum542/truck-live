@@ -177,15 +177,15 @@
         cargoItem: 'Meat / Rice',
         origin: 'Dallas, TX',
         destination: 'Atlanta, GA',
-        pickupDate: '2026-12-05',
+        pickupDate: '2026-12-06',
         pickupTime: '08:00',
         miles: 887,
         equipmentType: '53 ft Dry Van',
         freightRateAmount: 2800,
-        commissionPercent: 10,
-        commissionAmount: 280,
-        totalRateAmount: 3080,
-        carrierNetPayout: 2795,
+        commissionPercent: 7,
+        commissionAmount: 196,
+        totalRateAmount: 2996,
+        carrierNetPayout: 2800,
         status: 'ACTIVE',
         acceptedTruckUnit: 'TG-1023',
         acceptedDriverName: 'Assigned Driver',
@@ -281,7 +281,7 @@
             <div class="amt">$${totalNet.toFixed(2)}</div>
           </div>
           <div class="footer-note">
-            <span>All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.</span>
+            <span>One-time pre-launch subscription only (Shipper $99, Broker $79, Truck Owner $49); all subscription fees are non-refundable once activated. Offers run for 3 months post-launch, then normal system applies.</span>
             <span>Printed: ${nowStr}</span>
           </div>
         `;
@@ -324,7 +324,7 @@
               <td><b>$${freight.toFixed(2)}</b></td>
             </tr>
             <tr>
-              <td><b>Platform Commission (${l.commissionPercent || 10}%)</b></td>
+              <td><b>Platform Commission (${l.commissionPercent ?? 7}%)</b></td>
               <td>Separate platform fee line</td>
               <td><b>$${comm.toFixed(2)}</b></td>
             </tr>
@@ -339,7 +339,7 @@
         </div>
 
         <div class="footer-note">
-          <span>All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.</span>
+          <span>One-time pre-launch subscription only (Shipper $99, Broker $79, Truck Owner $49); all subscription fees are non-refundable once activated. Offers run for 3 months post-launch, then normal system applies.</span>
           <span>Status: ${l.status || 'RECORDED'} • ${nowStr}</span>
         </div>
       `;
