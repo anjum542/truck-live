@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TruckGo — Complete US Freight Platform</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 18px; }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    .box { background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 15px; margin-bottom: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+    input, select, textarea, button { padding: 8px 10px; border-radius: 6px; border: 1px solid #374151; background: #1f2937; color: #fff; width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+    input[type="checkbox"] { width: auto; margin-right: 6px; margin-bottom: 0; }
+    button { background: #2563eb; border: none; font-weight: bold; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    .tab-btn { width: auto; display: inline-block; margin-right: 6px; background: #1e293b; border: 1px solid #334155; }
+    .tab-active { background: #2563eb; border-color: #2563eb; }
+    .hold { background: #451a03; border-color: #b45309; color: #fde68a; }
+    .live { background: #064e3b; border-color: #059669; color: #a7f3d0; }
+    .alert-box { background: #172554; border: 1px solid #3b82f6; color: #dbeafe; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+    .offer-box { background: #0f2942; border: 1px solid #1d4ed8; color: #dbeafe; border-radius: 8px; padding: 10px; margin-top: 6px; }
+    .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #1e3a8a; color: #bfdbfe; }
+    .verified { background: #065f46; color: #a7f3d0; }
+    .card-item { border: 1px solid #1f2937; background: #0f172a; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .receipt { background: #ffffff; color: #0f172a; border-radius: 10px; padding: 16px; margin-top: 10px; }
+    .brand-row { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 10px; }
+    .hidden { display: none; }
+    @media print {
+      body * { visibility: hidden; }
+      #printArea, #printArea * { visibility: visible; }
+      #printArea { position: fixed; left: 0; top: 0; width: 100%; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div id="launchBanner" class="box hold"><b>Launch Status:</b> Checking...</div>
+    <div id="alertBanner" class="alert-box hidden"></div>
+
+    <!-- Header & 4 Portals -->
+    <div class="box">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="36" height="36" rx="8" fill="#2563eb"/>
+            <path d="M6 21H21V14H6V21Z" fill="#ffffff"/>
+            <path d="M21 16H26L29 19V23H21V16Z" fill="#bae6fd"/>
+            <circle cx="11.5" cy="24.5" r="2.5" fill="#0b1120"/>
+            <circle cx="25" cy="24.5" r="2.5" fill="#0b1120"/>
+          </svg>
+          <div>
+            <h2 style="margin:0;">TruckGo</h2>
+            <small style="color:#9ca3af;">US Truck Sizes • Separate Freight + Commission • KM-Based Load Fee • Subscription Promo After Login</small>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" id="soundToggleBtn" onclick="toggleSound()" style="width:auto;margin:0;padding:6px 10px;font-size:12px;background:#1e293b;border:1px solid #475569;">🔊 Sound: ON</button>
+          <a href="/admin.html" style="color:#93c5fd;font-size:13px;">Launch Control Room →</a>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <button type="button" class="tab-btn tab-active" data-portal="SHIPPER" onclick="switchPortal('SHIPPER')">Shipper Portal</button>
+        <button type="button" class="tab-btn" data-portal="BROKER" onclick="switchPortal('BROKER')">Broker Portal</button>
+        <button type="button" class="tab-btn" data-portal="TRUCK_OWNER" onclick="switchPortal('TRUCK_OWNER')">Truck Owner Portal</button>
+        <button type="button" class="tab-btn" data-portal="DRIVER" onclick="switchPortal('DRIVER')">Driver Portal</button>
+      </div>
+    </div>
+
+    <!-- 1. Sign Up / Sign In + Portal Docs & 2. Private Subscription Offer / Commission (Revealed Only After Login) -->
+    <div class="grid-2">
+      <div class="box">
+        <h3>1. Account Sign Up / Sign In &amp; Portal Documents</h3>
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+          <button type="button" id="modeSignupBtn" onclick="setAuthMode('SIGNUP')" style="margin:0;">Sign Up (Auto-Verify)</button>
+          <button type="button" id="modeLoginBtn" onclick="setAuthMode('LOGIN')" style="margin:0;background:#334155;">Sign In Existing</button>
+        </div>
+
+        <form id="authForm">
+          <div id="signupFields">
+            <input id="authName" placeholder="Full Name" />
+            <input id="authCompany" placeholder="Company Name (e.g. Liberty Freight LLC)" />
+          </div>
+          <input id="authEmail" type="email" placeholder="Email Address" required />
+          <input id="authPass" type="password" placeholder="Password (optional for quick sign-in)" />
+          <div id="signupRoleDocs">
+            <select id="authRole" onchange="renderRequiredDocs()">
+              <option value="SHIPPER">Shipper Portal</option>
+              <option value="BROKER">Broker Portal</option>
+              <option value="TRUCK_OWNER">Truck Owner Portal</option>
+              <option value="DRIVER">Driver Portal</option>
+            </select>
+            <div id="requiredDocsBox" class="card-item" style="font-size:12px;"></div>
+            <input id="authDocsInput" placeholder="Enter / Paste Required Verification Document(s)" />
+            <input id="authRef" placeholder="Driver Referral Code (optional)" />
+          </div>
+          <button type="submit" id="authSubmitBtn">Create &amp; Auto-Verify Account</button>
+        </form>
+        <div id="authMsg" style="font-size:13px;"></div>
+      </div>
+
+      <div class="box">
+        <h3>2. Subscription Offer, Portal Commission &amp; Card Hold (Revealed After Login)</h3>
+        <div id="privateAccountPanel" class="card-item" style="font-size:13px;">
+          <b>Locked Until Sign In:</b> Your portal's subscription offer, early-bird quota spot, commission rate, and load fee structure appear here right after you sign in.
+        </div>
+
+        <form id="cardForm" style="margin-top:10px;">
+          <input id="cardEmail" type="email" placeholder="Registered Account Email" required />
+          <input id="cardHolder" placeholder="Cardholder Name" required />
+          <input id="cardNumber" placeholder="Card Number (masked for security)" required />
+          <button type="submit">Attach Card Securely (Escrow Hold Ready)</button>
+        </form>
+        <div id="cardMsg" style="font-size:13px;"></div>
+      </div>
+    </div>
+
+    <!-- 3. Shipper & Broker Load Posting (US Truck Sizes + Separate Freight Rate, Commission & Total Rate) -->
+    <div id="postSection" class="box">
+      <h3>3. Post Load (Shipper / Broker) — US Truck Size, Auto Distance &amp; Fuel, Separate Rate &amp; Commission</h3>
+      <div class="grid-2">
+        <form id="loadForm">
+          <input id="loadCompany" placeholder="Company Name" required />
+          <input id="loadEmail" type="email" placeholder="Poster Email" required />
+          <select id="loadRole" onchange="previewQuote()">
+            <option value="SHIPPER">Shipper</option>
+            <option value="BROKER">Broker</option>
+          </select>
+          <input id="loadOrigin" placeholder="Pickup Location (e.g. Dallas, TX)" oninput="previewQuote()" required />
+          <input id="loadDest" placeholder="Drop Location (e.g. Atlanta, GA)" oninput="previewQuote()" required />
+          <input id="loadPickupDate" type="date" required />
+          <div class="grid-2" style="gap:8px;">
+            <input id="loadWeight" type="number" step="1" min="1" max="80000" placeholder="Weight (lbs)" oninput="previewQuote()" required />
+            <select id="loadEquip" onchange="previewQuote()"></select>
+          </div>
+          <select id="loadMode" onchange="previewQuote()">
+            <option value="Standard">Load Mode: Standard</option>
+            <option value="Full Truckload">Load Mode: Full Truckload</option>
+            <option value="Expedited">Load Mode: Expedited</option>
+            <option value="Return">Load Mode: Return / Backhaul</option>
+          </select>
+
+          <label style="display:flex;align-items:center;font-size:13px;margin-bottom:8px;">
+            <input id="postAgreeTick" type="checkbox" required />
+            <span>I agree (Tick / OK) to the Freight Rate, Platform Commission, and Total Amount.</span>
+          </label>
+
+          <button type="submit">OK &amp; Post Load</button>
+        </form>
+
+        <div id="quotePreviewBox" class="card-item">
+          <b>Rate Breakdown Preview:</b> Enter pickup &amp; drop locations to see US truck size rate, Freight Rate, Platform Commission, and Total Amount separately before posting.
+        </div>
+      </div>
+      <div id="loadPostMsg" style="font-size:13px;"></div>
+    </div>
+
+    <!-- 4 & 5. Truck Owner Fleet & Carrier/Driver Load Search -->
+    <div class="grid-2">
+      <div id="fleetSection" class="box">
+        <h3>4. Truck Owner Fleet &amp; Driver Assignment</h3>
+        <form id="truckForm">
+          <input id="truckCompany" placeholder="Carrier / Owner Company" required />
+          <input id="truckEmail" type="email" placeholder="Owner Email" required />
+          <div class="grid-2" style="gap:8px;">
+            <input id="truckUnit" placeholder="Truck # (e.g. TRK-301)" required />
+            <select id="truckEquip"></select>
+          </div>
+          <div class="grid-2" style="gap:8px;">
+            <input id="truckDriver" placeholder="Driver Name" required />
+            <input id="truckCity" placeholder="Current City (e.g. Dallas, TX)" />
+          </div>
+          <button type="submit">Add Truck &amp; Driver</button>
+        </form>
+        <div id="fleetList"></div>
+      </div>
+
+      <div id="searchSection" class="box">
+        <h3>5. Load Search (Truck Owner &amp; Driver) — Freight + Load Fee ($2 &lt; 200 KM | $5 &ge; 200 KM)</h3>
+        <input id="searchCity" placeholder="Search City (Pickup or Drop)" oninput="renderPortalLists()" />
+        <input id="searchRoute" placeholder="Search Route (e.g. Atlanta or TX)" oninput="renderPortalLists()" />
+        <select id="searchEquip" onchange="renderPortalLists()">
+          <option value="">All US Truck Sizes</option>
+        </select>
+
+        <div class="grid-2" style="gap:8px;">
+          <input id="acceptCompany" placeholder="Accepting Carrier / Company" />
+          <input id="acceptTruck" placeholder="Truck # (e.g. TRK-301)" />
+          <input id="acceptDriver" placeholder="Driver Name" />
+          <input id="acceptPhone" placeholder="Driver Phone" />
+        </div>
+        <label style="display:flex;align-items:center;font-size:13px;margin-bottom:8px;">
+          <input id="acceptAgreeTick" type="checkbox" />
+          <span>Agree / Tick to accept load &amp; share full Truck + Driver identity.</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- 6. Portal Breakdown: New Loads | Active / Accepted Loads | Delivered Loads + Monthly Print -->
+    <div class="box">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <h3 style="margin:0;">6. Portal Breakdown: New Loads • Active (Accepted) • Delivered + Monthly Print</h3>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input id="reportMonth" type="month" style="width:auto;margin:0;" />
+          <button type="button" onclick="printMonthlyReport()" style="width:auto;margin:0;padding:7px 12px;font-size:12px;">Print Monthly Report</button>
+        </div>
+      </div>
+
+      <div id="portalTotalsBar" class="grid-3" style="margin-top:12px;"></div>
+
+      <div class="grid-3" style="margin-top:10px;">
+        <div class="box" style="margin:0;">
+          <h4>New Loads</h4>
+          <div id="newLoadsList"></div>
+        </div>
+        <div class="box" style="margin:0;">
+          <h4>Active / Accepted Loads (Tracking &amp; Rest)</h4>
+          <div id="activeLoadsList"></div>
+        </div>
+        <div class="box" style="margin:0;">
+          <h4>Delivered Loads (Settled)</h4>
+          <div id="deliveredLoadsList"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7 & 8. Messages/Files & Driver Referral Pool -->
+    <div class="grid-2">
+      <div class="box">
+        <h3>7. Load Messages &amp; File Sharing</h3>
+        <input id="msgLoadCode" placeholder="Load Code (e.g. TG-LD-123456)" />
+        <input id="msgSender" placeholder="Sender Name" />
+        <textarea id="msgText" rows="2" placeholder="Message text..."></textarea>
+        <input id="msgFile" type="file" />
+        <button type="button" onclick="sendMessage()">Send Message / File</button>
+        <button type="button" onclick="loadMessages()" style="background:#334155;">View Messages</button>
+        <div id="msgBox" style="margin-top:8px;"></div>
+      </div>
+
+      <div class="box">
+        <h3>8. Driver Top Referral Pool ($10,000)</h3>
+        <div id="topDriversBox"></div>
+      </div>
+    </div>
+
+    <div id="printableContainer" class="hidden"></div>
+  </div>
+
+  <script>
+    let activePortal = 'SHIPPER';
+    let authMode = 'SIGNUP';
+    let loggedInUser = null;
+    let soundEnabled = true;
+    let lastNotifId = 0;
+    let allLoads = [];
+    let allTrucks = [];
+    let quotasMap = {};
+    let truckSizesList = [];
+    let marketInfo = { maxAdvanceDays: 30, carrierFeeUnder200Km: 2, carrierFeeOver200Km: 5 };
+
+    function playAcceptSound() {
+      if (!soundEnabled) return;
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.18, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.28);
+      } catch {
+        // Ignore audio restrictions
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('soundToggleBtn').textContent = soundEnabled ? '🔊 Sound: ON' : '🔇 Sound: OFF';
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      const isSignup = mode === 'SIGNUP';
+      document.getElementById('signupFields').classList.toggle('hidden', !isSignup);
+      document.getElementById('signupRoleDocs').classList.toggle('hidden', !isSignup);
+      document.getElementById('authSubmitBtn').textContent = isSignup ? 'Create & Auto-Verify Account' : 'Sign In to Portal';
+      document.getElementById('modeSignupBtn').style.background = isSignup ? '#2563eb' : '#334155';
+      document.getElementById('modeLoginBtn').style.background = !isSignup ? '#2563eb' : '#334155';
+    }
+
+    function populateTruckSizeDropdowns() {
+      if (!truckSizesList.length) return;
+      const optionsHtml = truckSizesList.map(s => `<option value="${s}">${s}</option>`).join('');
+      const loadEquip = document.getElementById('loadEquip');
+      const truckEquip = document.getElementById('truckEquip');
+      const searchEquip = document.getElementById('searchEquip');
+
+      if (!loadEquip.innerHTML) loadEquip.innerHTML = optionsHtml;
+      if (!truckEquip.innerHTML) truckEquip.innerHTML = optionsHtml;
+      if (searchEquip.options.length <= 1) {
+        searchEquip.innerHTML = `<option value="">All US Truck Sizes</option>` + optionsHtml;
+      }
+    }
+
+    function renderRequiredDocs() {
+      const role = document.getElementById('authRole').value;
+      const docs = (quotasMap[role] && quotasMap[role].requiredDocs) || [];
+      document.getElementById('requiredDocsBox').innerHTML =
+        `<b>Required Verification Docs (${role}):</b><br/>${docs.map(d => '• ' + d).join('<br/>')}`;
+    }
+
+    function renderPrivateAccountPanel() {
+      const panel = document.getElementById('privateAccountPanel');
+      if (!loggedInUser) {
+        panel.innerHTML = '<b>Locked Until Sign In:</b> Your portal\'s subscription offer, early-bird quota spot, commission rate, and load fee structure appear here right after you sign in.';
+        return;
+      }
+      const isPoster = loggedInUser.role === 'SHIPPER' || loggedInUser.role === 'BROKER';
+      panel.innerHTML = `
+        <div><b>Logged In:</b> ${loggedInUser.name} (${loggedInUser.companyName}) • <span class="badge verified">${loggedInUser.verificationStatus}</span></div>
+        <div style="margin-top:4px;"><b>Portal:</b> ${loggedInUser.planTitle} • <b>Early-Bird Spot #${loggedInUser.spotNumber} / ${loggedInUser.quotaLimit}</b></div>
+        <div class="offer-box">
+          <b>Your Active Subscription &amp; Promo Offer:</b><br/>
+          ${loggedInUser.offerSummary}<br/>
+          <b>Monthly Subscription:</b> $${Number(loggedInUser.subscriptionFee || 0).toFixed(2)}/mo
+          ${isPoster
+            ? ` • <b>Your Platform Commission:</b> ${loggedInUser.commissionPercent}%`
+            : ` • <b>Per-Load Fee:</b> $${Number(loggedInUser.carrierFeeUnder200Km).toFixed(2)} (&lt; 200 KM) / $${Number(loggedInUser.carrierFeeOver200Km).toFixed(2)} (&ge; 200 KM)`}
+        </div>
+        ${loggedInUser.referralCode ? `<div style="margin-top:6px;"><b>Driver Referral Code:</b> <b>${loggedInUser.referralCode}</b> (${loggedInUser.referrals || 0} referrals)</div>` : ''}
+        ${loggedInUser.cardLast4 ? `<div style="margin-top:4px;"><b>Attached Card:</b> ${loggedInUser.cardBrand || 'Card'} •••• ${loggedInUser.cardLast4}</div>` : ''}
+      `;
+    }
+
+    function switchPortal(role) {
+      activePortal = role;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('tab-active', b.dataset.portal === role));
+      document.getElementById('authRole').value = role;
+      renderRequiredDocs();
+
+      const isShipperOrBroker = role === 'SHIPPER' || role === 'BROKER';
+      const isCarrierSide = role === 'TRUCK_OWNER' || role === 'DRIVER';
+
+      document.getElementById('postSection').classList.toggle('hidden', !isShipperOrBroker);
+      document.getElementById('fleetSection').classList.toggle('hidden', role !== 'TRUCK_OWNER');
+      document.getElementById('searchSection').classList.toggle('hidden', !isCarrierSide);
+
+      if (isShipperOrBroker) {
+        document.getElementById('loadRole').value = role;
+        previewQuote();
+      }
+      renderPortalLists();
+    }
+
+    function setDates() {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const maxD = new Date();
+      maxD.setDate(maxD.getDate() + (marketInfo.maxAdvanceDays || 30));
+      const maxStr = maxD.toISOString().split('T')[0];
+
+      const pInput = document.getElementById('loadPickupDate');
+      if (!pInput.value) {
+        const tom = new Date();
+        tom.setDate(tom.getDate() + 1);
+        pInput.value = tom.toISOString().split('T')[0];
+      }
+      pInput.min = todayStr;
+      pInput.max = maxStr;
+
+      const mInput = document.getElementById('reportMonth');
+      if (!mInput.value) mInput.value = todayStr.slice(0, 7);
+    }
+
+    async function loadOverview() {
+      const res = await fetch('/api/overview');
+      const data = await res.json();
+      quotasMap = data.quotas || {};
+      truckSizesList = data.truckSizes || [];
+      marketInfo = data.market || marketInfo;
+
+      populateTruckSizeDropdowns();
+      setDates();
+      renderRequiredDocs();
+
+      const banner = document.getElementById('launchBanner');
+      if (data.isLaunched) {
+        banner.className = 'box live';
+        banner.innerHTML = '<b>Launch Status:</b> TruckGo is <b>LIVE</b> (1-Click Launch Enabled).';
+      } else {
+        banner.className = 'box hold';
+        banner.innerHTML = '<b>Launch Status:</b> Platform is on <b>HOLD</b> until Founder enables 1-Click Launch.';
+      }
+
+      if (data.notifications && data.notifications.length > 0) {
+        const latest = data.notifications[0];
+        if (latest.id > lastNotifId) {
+          if (lastNotifId !== 0 && latest.playSound) playAcceptSound();
+          lastNotifId = latest.id;
+          const ab = document.getElementById('alertBanner');
+          ab.classList.remove('hidden');
+          ab.innerHTML = `<b>🔔 ${latest.title}:</b> ${latest.detail} <small>(${latest.time || ''})</small>`;
+        }
+      }
+
+      allTrucks = data.trucks || [];
+      allLoads = data.loads || [];
+      renderFleet();
+      renderPortalLists();
+
+      document.getElementById('topDriversBox').innerHTML = (data.topDrivers && data.topDrivers.length)
+        ? data.topDrivers.map((d, i) => `<div class="card-item">#${i + 1} <b>${d.name}</b> (${d.referralCode}) — <b>${d.referrals}</b> referrals</div>`).join('')
+        : '<small style="color:#9ca3af;">No driver referrals yet.</small>';
+    }
+
+    document.getElementById('authForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        mode: authMode,
+        name: document.getElementById('authName').value,
+        companyName: document.getElementById('authCompany').value,
+        email: document.getElementById('authEmail').value,
+        password: document.getElementById('authPass').value,
+        role: document.getElementById('authRole').value,
+        docs: document.getElementById('authDocsInput').value,
+        refCode: document.getElementById('authRef').value,
+      };
+      const res = await fetch('/api/auth/account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const out = await res.json();
+      const msgEl = document.getElementById('authMsg');
+      if (!res.ok) { msgEl.innerHTML = `<span style="color:#f87171;">${out.error}</span>`; return; }
+
+      loggedInUser = out.user;
+      msgEl.innerHTML = `<span style="color:#34d399;">${out.message}</span>`;
+      document.getElementById('cardEmail').value = loggedInUser.email;
+      document.getElementById('loadEmail').value = loggedInUser.email;
+      document.getElementById('loadCompany').value = loggedInUser.companyName || '';
+      document.getElementById('truckEmail').value = loggedInUser.email;
+      document.getElementById('truckCompany').value = loggedInUser.companyName || '';
+      renderPrivateAccountPanel();
+      switchPortal(loggedInUser.role);
+      loadOverview();
+    });
+
+    document.getElementById('cardForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/billing/attach-card', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('cardEmail').value,
+          cardholderName: document.getElementById('cardHolder').value,
+          cardNumber: document.getElementById('cardNumber').value,
+        }),
+      });
+      const out = await res.json();
+      const el = document.getElementById('cardMsg');
+      el.style.color = res.ok ? '#34d399' : '#f87171';
+      el.textContent = out.message || out.error;
+      document.getElementById('cardNumber').value = '';
+      if (loggedInUser && out.cardLast4) {
+        loggedInUser.cardLast4 = out.cardLast4;
+        loggedInUser.cardBrand = out.cardBrand;
+        renderPrivateAccountPanel();
+      }
+    });
+
+    async function previewQuote() {
+      const origin = document.getElementById('loadOrigin').value.trim();
+      const destination = document.getElementById('loadDest').value.trim();
+      const weightLbs = document.getElementById('loadWeight').value || 32000;
+      const equipmentType = document.getElementById('loadEquip').value;
+      const loadMode = document.getElementById('loadMode').value;
+      const role = document.getElementById('loadRole').value;
+
+      if (!origin || !destination) return;
+      const res = await fetch('/api/auto-rate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ origin, destination, weightLbs, equipmentType, loadMode, role }),
+      });
+      const out = await res.json();
+      if (!res.ok) return;
+
+      const q = out.quote;
+      document.getElementById('quotePreviewBox').innerHTML = `
+        <b>Auto Rate Breakdown (Before Posting):</b><br/>
+        <div><b>Route:</b> ${q.origin} → ${q.destination} (<b>${q.miles} mi / ${q.kilometers} km</b>)</div>
+        <div><b>US Truck Size &amp; Mode:</b> ${q.equipmentType} • ${q.loadMode} • ${Number(q.weightLbs).toLocaleString()} lbs</div>
+        <div><b>Auto Fuel &amp; Tolls:</b> Fuel $${q.fuelAmount.toFixed(2)} ($${q.fuelPricePerGal.toFixed(2)}/gal — Auto Market Feed) + Tolls $${q.tollAmount.toFixed(2)}</div>
+        <hr style="border-color:#1f2937;margin:8px 0;"/>
+        <div><b>1. Freight Rate:</b> $${q.freightRateAmount.toFixed(2)}</div>
+        <div><b>2. Platform Commission (${q.commissionPercent}%):</b> +$${q.commissionAmount.toFixed(2)}</div>
+        <div style="font-size:16px;color:#34d399;margin-top:4px;"><b>3. Total Amount (Freight + Commission): $${q.totalRateAmount.toFixed(2)}</b></div>
+      `;
+    }
+
+    document.getElementById('loadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/loads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyName: document.getElementById('loadCompany').value,
+          postedByEmail: document.getElementById('loadEmail').value,
+          postedByRole: document.getElementById('loadRole').value,
+          origin: document.getElementById('loadOrigin').value,
+          destination: document.getElementById('loadDest').value,
+          pickupDate: document.getElementById('loadPickupDate').value,
+          weightLbs: document.getElementById('loadWeight').value,
+          equipmentType: document.getElementById('loadEquip').value,
+          loadMode: document.getElementById('loadMode').value,
+          agreed: document.getElementById('postAgreeTick').checked,
+        }),
+      });
+      const out = await res.json();
+      const el = document.getElementById('loadPostMsg');
+      el.style.color = res.ok ? '#34d399' : '#f87171';
+      el.textContent = out.message || out.error;
+      if (res.ok) {
+        document.getElementById('msgLoadCode').value = out.load.loadCode;
+        document.getElementById('postAgreeTick').checked = false;
+        loadOverview();
+      }
+    });
+
+    document.getElementById('truckForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/trucks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ownerCompany: document.getElementById('truckCompany').value,
+          ownerEmail: document.getElementById('truckEmail').value,
+          truckUnit: document.getElementById('truckUnit').value,
+          equipmentType: document.getElementById('truckEquip').value,
+          driverName: document.getElementById('truckDriver').value,
+          currentCity: document.getElementById('truckCity').value,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok) { alert(out.error); return; }
+      e.target.reset();
+      loadOverview();
+    });
+
+    function renderFleet() {
+      const box = document.getElementById('fleetList');
+      if (!allTrucks.length) {
+        box.innerHTML = '<small style="color:#9ca3af;">No trucks in fleet yet.</small>';
+        return;
+      }
+      box.innerHTML = allTrucks.map(t => `
+        <div class="card-item">
+          <b>${t.truckUnit}</b> (${t.equipmentType}) • <b>${t.ownerCompany}</b> • City: ${t.currentCity || 'N/A'}<br/>
+          Driver: <b>${t.driverName}</b> (${t.driverPhone || 'On File'})<br/>
+          <button type="button" onclick="changeDriver(${t.id})" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;">Change Driver</button>
+          <button type="button" onclick="removeTruck(${t.id})" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;background:#991b1b;">Remove Truck</button>
+        </div>
+      `).join('');
+    }
+
+    async function changeDriver(id) {
+      const driverName = prompt('Enter new driver name:');
+      if (!driverName) return;
+      const driverPhone = prompt('Enter driver phone (optional):') || 'On File';
+      const currentCity = prompt('Update current city (optional):') || '';
+      await fetch(`/api/trucks/${id}/driver`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driverName, driverPhone, currentCity }),
+      });
+      loadOverview();
+    }
+
+    async function removeTruck(id) {
+      await fetch(`/api/trucks/${id}`, { method: 'DELETE' });
+      loadOverview();
+    }
+
+    function getFilteredLoads() {
+      const cityQ = (document.getElementById('searchCity').value || '').toLowerCase().trim();
+      const routeQ = (document.getElementById('searchRoute').value || '').toLowerCase().trim();
+      const equipQ = document.getElementById('searchEquip').value;
+
+      return allLoads.filter(l => {
+        const cityOk = !cityQ || l.origin.toLowerCase().includes(cityQ) || l.destination.toLowerCase().includes(cityQ);
+        const routeOk = !routeQ || `${l.origin} ${l.destination}`.toLowerCase().includes(routeQ);
+        const equipOk = !equipQ || l.equipmentType === equipQ;
+        return cityOk && routeOk && equipOk;
+      });
+    }
+
+    function formatRolePricingLines(l) {
+      const isCarrierSide = activePortal === 'TRUCK_OWNER' || activePortal === 'DRIVER';
+      if (isCarrierSide) {
+        return `
+          <div><b>Carrier Freight:</b> $${Number(l.freightRateAmount).toFixed(2)} | <b>Platform Load Fee (${Number(l.kilometers).toFixed(0)} KM):</b> $${Number(l.carrierPlatformFee).toFixed(2)}</div>
+          <div style="color:#34d399;"><b>Net Carrier Payout: $${Number(l.carrierNetPayout).toFixed(2)}</b></div>
+        `;
+      }
+      return `
+        <div><b>Freight Rate:</b> $${Number(l.freightRateAmount).toFixed(2)} + <b>Platform Commission (${l.commissionPercent}%):</b> $${Number(l.commissionAmount).toFixed(2)}</div>
+        <div style="color:#34d399;"><b>Total Amount: $${Number(l.totalRateAmount).toFixed(2)}</b></div>
+      `;
+    }
+
+    function renderPortalLists() {
+      const list = getFilteredLoads();
+      const newList = list.filter(l => l.status === 'NEW');
+      const activeList = list.filter(l => l.status === 'ACTIVE');
+      const deliveredList = list.filter(l => l.status === 'DELIVERED');
+
+      const isCarrierSide = activePortal === 'TRUCK_OWNER' || activePortal === 'DRIVER';
+      const sumMetric = (arr) => arr.reduce((acc, x) => acc + Number(isCarrierSide ? x.carrierNetPayout : x.totalRateAmount || 0), 0);
+      const sumFees = (arr) => arr.reduce((acc, x) => acc + Number(isCarrierSide ? x.carrierPlatformFee : x.commissionAmount || 0), 0);
+
+      document.getElementById('portalTotalsBar').innerHTML = `
+        <div class="card-item"><b>New Loads (${newList.length})</b><br/>${isCarrierSide ? 'Net Payout' : 'Total'}: <b>$${sumMetric(newList).toFixed(2)}</b></div>
+        <div class="card-item"><b>Active / Accepted (${activeList.length})</b><br/>${isCarrierSide ? 'Active Payout' : 'Held Total'}: <b>$${sumMetric(activeList).toFixed(2)}</b></div>
+        <div class="card-item"><b>Delivered (${deliveredList.length})</b><br/>${isCarrierSide ? 'Earned' : 'Total'}: <b>$${sumMetric(deliveredList).toFixed(2)}</b> • ${isCarrierSide ? 'Load Fees' : 'Commission'}: <b>$${sumFees(deliveredList).toFixed(2)}</b></div>
+      `;
+
+      document.getElementById('newLoadsList').innerHTML = newList.length
+        ? newList.map(l => `
+            <div class="card-item">
+              <b>${l.loadCode}</b> • <b>${l.companyName}</b> (${l.postedByRole})<br/>
+              ${l.origin} → ${l.destination} (${l.miles} mi / ${l.kilometers} km) • Pickup: ${l.pickupDate}<br/>
+              ${l.equipmentType} • ${l.loadMode} • ${Number(l.weightLbs).toLocaleString()} lbs<br/>
+              ${formatRolePricingLines(l)}
+              ${isCarrierSide
+                ? `<button type="button" onclick="acceptLoad('${l.loadCode}')" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#059669;">Tick &amp; Accept Load</button>`
+                : ''}
+              <button type="button" onclick="printSingleLoad('${l.loadCode}')" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#334155;">Print Load</button>
+            </div>
+          `).join('')
+        : '<small style="color:#9ca3af;">No new loads.</small>';
+
+      document.getElementById('activeLoadsList').innerHTML = activeList.length
+        ? activeList.map(l => `
+            <div class="card-item">
+              <b>${l.loadCode}</b> • <b>${l.companyName}</b><br/>
+              ${l.origin} → ${l.destination} (${l.kilometers} km)<br/>
+              ${formatRolePricingLines(l)}
+              <small style="color:#93c5fd;">Truck: <b>${l.acceptedTruckUnit || ''}</b> • Driver: <b>${l.acceptedDriverName || ''}</b> (${l.acceptedDriverPhone || ''}) • Carrier: ${l.acceptedByCompany || ''}</small><br/>
+              <small>Tracking: <b>${l.driverRestMode ? 'REST MODE (Location OFF)' : 'LIVE (' + (l.trackingCity || l.origin) + ')'}</b></small><br/>
+              ${activePortal === 'DRIVER'
+                ? `<button type="button" onclick="toggleRestMode('${l.loadCode}', ${!l.driverRestMode})" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#b45309;">${l.driverRestMode ? 'Location ON (Resume)' : 'Rest Mode (Location OFF)'}</button>`
+                : ''}
+              ${(activePortal === 'TRUCK_OWNER' || activePortal === 'SHIPPER' || activePortal === 'BROKER')
+                ? `<button type="button" onclick="pingLocation('${l.loadCode}')" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#334155;">Update Track City</button>`
+                : ''}
+              <button type="button" onclick="completeDelivery('${l.loadCode}')" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#2563eb;">Complete Delivery</button>
+              <button type="button" onclick="printSingleLoad('${l.loadCode}')" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#334155;">Print Combined Doc</button>
+            </div>
+          `).join('')
+        : '<small style="color:#9ca3af;">No active loads.</small>';
+
+      document.getElementById('deliveredLoadsList').innerHTML = deliveredList.length
+        ? deliveredList.map(l => `
+            <div class="card-item">
+              <b>${l.loadCode}</b> • <b>${l.companyName}</b><br/>
+              ${l.origin} → ${l.destination} (${l.kilometers} km)<br/>
+              ${formatRolePricingLines(l)}
+              <small style="color:#34d399;">Status: ${l.paymentHoldStatus}</small><br/>
+              <button type="button" onclick="printSingleLoad('${l.loadCode}')" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#334155;">Print Receipt</button>
+            </div>
+          `).join('')
+        : '<small style="color:#9ca3af;">No delivered loads yet.</small>';
+    }
+
+    async function acceptLoad(loadCode) {
+      if (!document.getElementById('acceptAgreeTick').checked) {
+        alert('Please tick the Agree box before accepting the load.');
+        return;
+      }
+      const res = await fetch(`/api/loads/${loadCode}/accept`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          acceptedByCompany: document.getElementById('acceptCompany').value,
+          acceptedByEmail: loggedInUser ? loggedInUser.email : '',
+          truckUnit: document.getElementById('acceptTruck').value,
+          driverName: document.getElementById('acceptDriver').value,
+          driverPhone: document.getElementById('acceptPhone').value,
+          agreed: true,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok) { alert(out.error); return; }
+      document.getElementById('msgLoadCode').value = loadCode;
+      document.getElementById('acceptAgreeTick').checked = false;
+      playAcceptSound();
+      alert(out.message);
+      loadOverview();
+    }
+
+    async function toggleRestMode(loadCode, restFlag) {
+      await fetch(`/api/loads/${loadCode}/location`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driverRestMode: restFlag }),
+      });
+      loadOverview();
+    }
+
+    async function pingLocation(loadCode) {
+      const trackingCity = prompt('Enter current truck city for tracking:');
+      if (!trackingCity) return;
+      await fetch(`/api/loads/${loadCode}/location`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driverRestMode: false, trackingCity }),
+      });
+      loadOverview();
+    }
+
+    async function completeDelivery(loadCode) {
+      const res = await fetch(`/api/loads/${loadCode}/complete`, { method: 'POST' });
+      const out = await res.json();
+      alert(out.message || out.error);
+      loadOverview();
+    }
+
+    function buildCombinedReceiptHtml(l) {
+      return `
+        <div class="receipt">
+          <div class="brand-row">
+            <svg width="32" height="32" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="36" height="36" rx="8" fill="#0f172a"/>
+              <path d="M6 21H21V14H6V21Z" fill="#2563eb"/>
+              <path d="M21 16H26L29 19V23H21V16Z" fill="#38bdf8"/>
+            </svg>
+            <div>
+              <div style="font-weight:800;">TruckGo Load Receipt &amp; Confirmation</div>
+              <div style="font-size:11px;color:#475569;">Load ${l.loadCode} • Status: ${l.status} • Pickup: ${l.pickupDate}</div>
+            </div>
+          </div>
+          <div><b>Posted By:</b> ${l.companyName} (${l.postedByRole})</div>
+          <div><b>Route:</b> ${l.origin} → ${l.destination} (${l.miles} mi / ${l.kilometers} km)</div>
+          <div><b>US Truck Size &amp; Mode:</b> ${l.equipmentType} • ${l.loadMode} • ${Number(l.weightLbs).toLocaleString()} lbs</div>
+          <div><b>Shipper/Broker Breakdown:</b> Freight Rate $${Number(l.freightRateAmount).toFixed(2)} + Commission (${l.commissionPercent}%) $${Number(l.commissionAmount).toFixed(2)} = <b>Total $${Number(l.totalRateAmount).toFixed(2)}</b></div>
+          <div><b>Carrier/Driver Breakdown:</b> Freight $${Number(l.freightRateAmount).toFixed(2)} − Platform Load Fee $${Number(l.carrierPlatformFee).toFixed(2)} = <b>Net Payout $${Number(l.carrierNetPayout).toFixed(2)}</b></div>
+          ${l.acceptedDriverName ? `<div style="margin-top:6px;border-top:1px dashed #cbd5e1;padding-top:6px;"><b>Assigned Truck &amp; Driver:</b> ${l.acceptedByCompany || ''} • Truck ${l.acceptedTruckUnit || ''} • Driver ${l.acceptedDriverName} (${l.acceptedDriverPhone || ''})</div>` : ''}
+        </div>
+      `;
+    }
+
+    function printSingleLoad(loadCode) {
+      const l = allLoads.find(x => x.loadCode === loadCode);
+      if (!l) return;
+      const box = document.getElementById('printableContainer');
+      box.classList.remove('hidden');
+      box.innerHTML = `<div id="printArea">${buildCombinedReceiptHtml(l)}</div>`;
+      window.print();
+    }
+
+    function printMonthlyReport() {
+      const monthVal = document.getElementById('reportMonth').value;
+      const matches = allLoads.filter(l => (l.monthKey || String(l.pickupDate || '').slice(0, 7)) === monthVal);
+      const totalAmt = matches.reduce((s, x) => s + Number(x.totalRateAmount || 0), 0);
+      const totalComm = matches.reduce((s, x) => s + Number(x.commissionAmount || 0), 0);
+      const totalLoadFees = matches.reduce((s, x) => s + Number(x.carrierPlatformFee || 0), 0);
+
+      const box = document.getElementById('printableContainer');
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div id="printArea" class="receipt">
+          <h3 style="margin-top:0;">TruckGo Monthly Report (${monthVal || 'All'})</h3>
+          <div><b>Total Loads:</b> ${matches.length} • <b>Total Volume:</b> $${totalAmt.toFixed(2)} • <b>Commissions:</b> $${totalComm.toFixed(2)} • <b>Carrier Load Fees:</b> $${totalLoadFees.toFixed(2)}</div>
+          <hr/>
+          ${matches.length
+            ? matches.map(l => `<div style="margin-bottom:8px;"><b>${l.loadCode}</b> | ${l.companyName} | ${l.origin} → ${l.destination} (${l.kilometers} km) | ${l.pickupDate} | ${l.status} | Freight $${Number(l.freightRateAmount).toFixed(2)} | Total $${Number(l.totalRateAmount).toFixed(2)}</div>`).join('')
+            : '<div>No loads found for selected month.</div>'}
+        </div>
+      `;
+      window.print();
+    }
+
+    async function sendMessage() {
+      const fileInput = document.getElementById('msgFile');
+      let fileName = null;
+      let fileDataBase64 = null;
+      if (fileInput.files && fileInput.files[0]) {
+        const f = fileInput.files[0];
+        fileName = f.name;
+        fileDataBase64 = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.readAsDataURL(f);
+        });
+      }
+      const res = await fetch('/api/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          loadCode: document.getElementById('msgLoadCode').value,
+          senderName: document.getElementById('msgSender').value || (loggedInUser ? loggedInUser.name : 'User'),
+          senderRole: activePortal,
+          messageText: document.getElementById('msgText').value,
+          fileName,
+          fileDataBase64,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok) { alert(out.error); return; }
+      document.getElementById('msgText').value = '';
+      fileInput.value = '';
+      loadMessages();
+    }
+
+    async function loadMessages() {
+      const code = document.getElementById('msgLoadCode').value.trim();
+      if (!code) return;
+      const res = await fetch(`/api/messages/${encodeURIComponent(code)}`);
+      const out = await res.json();
+      document.getElementById('msgBox').innerHTML = (out.messages && out.messages.length)
+        ? out.messages.map(m => `
+            <div class="card-item">
+              <b>${m.senderName}</b> (${m.senderRole}) • <small>${m.time || ''}</small><br/>
+              <div>${m.messageText}</div>
+              ${m.fileName ? `<div style="margin-top:4px;"><a href="${m.fileDataBase64}" download="${m.fileName}" style="color:#93c5fd;">📎 ${m.fileName}</a></div>` : ''}
+            </div>
+          `).join('')
+        : '<small style="color:#9ca3af;">No messages for this load.</small>';
+    }
+
+    loadOverview();
+  </script>
+</body>
+</html>
