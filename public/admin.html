@@ -145,19 +145,24 @@
           </div>
           <div>
             <button type="button" class="btn-inline" style="background:#059669;" onclick="setLaunchState(true)">Enable 1-Click Launch (LIVE)</button>
-            <button type="button" class="btn-inline" style="background:#991b1b;" onclick="setLaunchState(false)">Set HOLD</button>
+            <button type="button" class="btn-inline" style="background:#991b1b;" onclick="setLaunchState(false)">Set Pre-Launch / HOLD</button>
           </div>
         </div>
       </div>
 
       <div class="card" style="font-size:13px;">
-        <b>Policy &amp; Launch Mode Note:</b> All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.
+        <b>Policy &amp; Launch Note:</b> One-time pre-launch subscription only (Shipper $99, Broker $79, Truck Owner $49); all subscription fees are non-refundable once activated. Driver registrations for the $10,000 leaderboard (1st: $5,000, 2nd: $3,000, 3rd: $2,000) happen before launch. Once LIVE, new subscriptions close and active offers run for 3 months post-launch, then normal system applies.
       </div>
 
       <div class="grid-3">
         <div class="card"><b>Total Loads</b><div id="admTotalLoads" style="font-size:22px;font-weight:800;margin-top:4px;">0</div></div>
         <div class="card"><b>Total Freight Volume</b><div id="admTotalVol" style="font-size:22px;font-weight:800;margin-top:4px;color:var(--ok);">$0.00</div></div>
         <div class="card"><b>Platform Commission Earned</b><div id="admTotalComm" style="font-size:22px;font-weight:800;margin-top:4px;color:#fdba74;">$0.00</div></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Driver Pre-Launch Registration Leaderboard ($10,000 Pool: $5k / $3k / $2k)</h3>
+        <div id="adminLeaderboardList"></div>
       </div>
 
       <div class="card">
@@ -210,10 +215,13 @@
       const data = await res.json();
       const loads = data.loads || [];
       const users = data.users || [];
+      const lb = data.driverLeaderboard || [];
 
       document.getElementById('launchStateText').textContent = data.isLaunched
-        ? 'Current Status: LIVE (Users can post & accept)'
-        : 'Current Status: Launch Mode / HOLD (Waiting for 1-Click Launch)';
+        ? (data.promoActive
+            ? 'Current Status: LIVE (New subscriptions closed; 3-month post-launch offer window active)'
+            : 'Current Status: LIVE (3-month promotional period ended; normal system active)')
+        : 'Current Status: Pre-Launch / HOLD (One-time pre-launch subscriptions $99/$79/$49 & driver registrations active)';
 
       const vol = loads.reduce((s, x) => s + Number(x.totalRateAmount || 0), 0);
       const comm = loads.reduce((s, x) => s + Number(x.commissionAmount || 0), 0);
@@ -221,6 +229,16 @@
       document.getElementById('admTotalLoads').textContent = String(loads.length);
       document.getElementById('admTotalVol').textContent = `$${vol.toFixed(2)}`;
       document.getElementById('admTotalComm').textContent = `$${comm.toFixed(2)}`;
+
+      document.getElementById('adminLeaderboardList').innerHTML = lb.length
+        ? lb.map(d => `
+            <div class="item-box">
+              <span class="tag">#${d.rank}</span>
+              <b>${d.name}</b> (${d.email}) • Registrations before launch: <b>${d.registrationsCount}</b>
+              ${d.prizeAmount > 0 ? `<span class="tag tag-ok">Prize: $${d.prizeAmount.toLocaleString()}</span>` : ''}
+            </div>
+          `).join('')
+        : '<small style="color:var(--muted);">No driver registrations recorded yet.</small>';
 
       document.getElementById('adminLoadsList').innerHTML = loads.length
         ? loads.map(l => `
@@ -237,7 +255,7 @@
         : '<small style="color:var(--muted);">No loads recorded yet.</small>';
 
       document.getElementById('adminUsersList').innerHTML = users.length
-        ? users.map(u => `<div class="item-box"><b>${u.name || u.email}</b> (${u.role || 'USER'}) • ${u.companyName || ''}</div>`).join('')
+        ? users.map(u => `<div class="item-box"><b>${u.name || u.email}</b> (${u.role || 'USER'}) • ${u.companyName || ''} • Fee: $${u.subscriptionFee ?? 0} • Sub: ${u.subscriptionActive ? 'ACTIVE' : 'NO'}</div>`).join('')
         : '<small style="color:var(--muted);">No public user list returned.</small>';
     }
 
