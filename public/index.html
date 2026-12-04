@@ -443,27 +443,34 @@
             <input id="authPass" type="password" placeholder="Password (optional)" />
             <div id="signupRoleDocs">
               <select id="authRole" onchange="switchPortal(this.value)">
-                <option value="SHIPPER">Shipper</option>
-                <option value="BROKER">Broker</option>
-                <option value="TRUCK_OWNER">Truck Owner</option>
-                <option value="DRIVER">Driver</option>
+                <option value="SHIPPER">Shipper ($99 Pre-Launch Sub)</option>
+                <option value="BROKER">Broker ($79 Pre-Launch Sub)</option>
+                <option value="TRUCK_OWNER">Truck Owner ($49 Pre-Launch Sub)</option>
+                <option value="DRIVER">Driver ($0 Sub • $10k Leaderboard)</option>
               </select>
               <input id="authDocsInput" placeholder="Verification Document(s)" />
-              <input id="authRefCode" placeholder="Referral Code (if referred)" />
+              <input id="authRefCode" placeholder="Referral Code (if referred before launch)" />
             </div>
             <div style="font-size:11px;color:#fdba74;margin-bottom:8px;">
-              All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.
+              One-time pre-launch subscription only (Shipper $99, Broker $79, Truck Owner $49). All subscription fees are non-refundable once activated. Offers run for 3 months after launch (LIVE); then normal system applies.
             </div>
             <button type="submit">Continue</button>
           </form>
           <div id="authMsg" style="font-size:13px;"></div>
+
+          <hr style="border-color:var(--border);margin:14px 0;"/>
+          <h4 id="cardHeading" style="margin:0 0 8px 0;">One-Time Pre-Launch Subscription (Card)</h4>
+          <input id="cardEmail" type="email" placeholder="Account Email" />
+          <input id="cardNumber" placeholder="Card Number (e.g. 4242...4242)" />
+          <button type="button" class="btn-blue" onclick="attachCard()">Activate One-Time Subscription</button>
+          <div id="cardMsg" style="font-size:12px;margin-top:4px;"></div>
         </div>
 
         <div>
-          <h3 style="margin-top:0;">Fleet Trucks</h3>
+          <h3 style="margin-top:0;">Fleet Trucks (Truck Owner $49 Sub: $0 Load Fee for 3 Months)</h3>
           <form id="truckForm">
             <input id="truckCompany" placeholder="Company Name" required />
-            <input id="truckEmail" type="email" placeholder="Owner Email" required />
+            <input id="truckEmail" type="email" placeholder="Truck Owner Email" required />
             <input id="truckUnit" placeholder="Truck # (e.g. TG-1023)" required />
             <select id="truckEquip"></select>
             <input id="truckDriver" placeholder="Driver Name" required />
@@ -479,19 +486,40 @@
     let activePortal = 'SHIPPER';
     let authMode = 'SIGNUP';
     let loggedInUser = null;
+    let isLaunchedState = false;
+    let promoActiveState = false;
     let allLoads = [];
     let allTrucks = [];
     let truckSizesList = [];
 
-    const ROLE_OFFERS = {
-      SHIPPER: '<b>Shipper Offer:</b> Refer another Shipper or Broker and get <b>0% commission on 3 loads</b>. All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.',
-      BROKER: '<b>Broker Offer:</b> Refer another Shipper or Broker and get <b>0% commission on 3 loads</b>. All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.',
-      TRUCK_OWNER: '<b>Truck Owner Offer:</b> Fee-free benefit applies once your subscription is active. All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.',
-      DRIVER: '<b>Driver Offer:</b> Your driver portal offer is shown here. All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.',
+    const ROLE_FEES = {
+      SHIPPER: 99,
+      BROKER: 79,
+      TRUCK_OWNER: 49,
+      DRIVER: 0,
     };
 
     function renderRoleOffer() {
-      document.getElementById('roleOfferBox').innerHTML = ROLE_OFFERS[activePortal] || ROLE_OFFERS.SHIPPER;
+      const box = document.getElementById('roleOfferBox');
+      if (isLaunchedState && !promoActiveState) {
+        box.innerHTML = '<b>Normal System Active:</b> 3-month post-launch promotional window ended — normal system runs without offers.';
+        return;
+      }
+
+      const timing = isLaunchedState
+        ? 'Active for 3 months after launch (LIVE); new pre-launch subscriptions are closed.'
+        : 'Pre-launch subscription & registrations required before launch; runs for 3 months after launch (LIVE).';
+
+      const offers = {
+        SHIPPER: `<b>Shipper Offer ($99 one-time pre-launch sub):</b> Commission reduced from <b>10% to 7%</b> (3% off), plus <b>0% commission on 3 loads</b> when you add/refer another Shipper or Broker. ${timing} All subscription fees are non-refundable once activated.`,
+        BROKER: `<b>Broker Offer ($79 one-time pre-launch sub):</b> Commission reduced from <b>5% to 3%</b> (2% off), plus <b>0% commission on 3 loads</b> when you add/refer another Shipper or Broker. ${timing} All subscription fees are non-refundable once activated.`,
+        TRUCK_OWNER: `<b>Truck Owner Offer ($49 one-time pre-launch sub):</b> Subscription gives your trucks <b>$0 load fee for 3 months</b>. ${timing} All subscription fees are non-refundable once activated.`,
+        DRIVER: `<b>Driver Offer ($10,000 Leaderboard):</b> Registrations must be completed <b>before launch</b>. Top 3: <b>1st = $5,000</b>, <b>2nd = $3,000</b>, <b>3rd = $2,000</b>. ${timing} Non-refundable subscription terms apply where relevant.`,
+      };
+
+      box.innerHTML = offers[activePortal] || offers.SHIPPER;
+      const fee = ROLE_FEES[activePortal] ?? 0;
+      document.getElementById('cardHeading').textContent = `One-Time Pre-Launch Subscription ($${fee} — Card)`;
     }
 
     function getCargoLabel(l) {
@@ -556,25 +584,29 @@
     }
 
     async function loadOverview() {
-      renderRoleOffer();
       const res = await fetch('/api/overview');
       const data = await res.json();
+      isLaunchedState = Boolean(data.isLaunched);
+      promoActiveState = Boolean(data.promoActive);
       truckSizesList = data.truckSizes || [];
       allLoads = data.loads || [];
       allTrucks = data.trucks || [];
 
+      renderRoleOffer();
       populateDropdowns();
       initDefaultDates();
 
       const banner = document.getElementById('launchBanner');
-      if (data.isLaunched) {
+      if (isLaunchedState) {
         banner.className = 'card live';
         banner.style.padding = '10px 14px';
-        banner.innerHTML = '<b>Launch Status:</b> TruckGo is <b>LIVE</b>.';
+        banner.innerHTML = promoActiveState
+          ? '<b>Launch Status:</b> TruckGo is <b>LIVE</b> — 3-month post-launch offer window active (new pre-launch subscriptions closed).'
+          : '<b>Launch Status:</b> TruckGo is <b>LIVE</b> — 3-month promotional period ended; normal system active.';
       } else {
         banner.className = 'card hold';
         banner.style.padding = '10px 14px';
-        banner.innerHTML = '<b>Launch Mode Status:</b> Platform is in <b>Launch Mode / HOLD</b> until Founder enables 1-Click Launch.';
+        banner.innerHTML = '<b>Launch Mode Status:</b> Platform is in <b>Pre-Launch / HOLD</b> — one-time subscriptions ($99 / $79 / $49) &amp; driver pre-launch registrations active before launch.';
       }
 
       const totalMiles = allLoads.reduce((s, x) => s + Number(x.miles || 0), 0);
@@ -663,7 +695,14 @@
         : '<div style="color:var(--muted);font-size:13px;">No load records yet.</div>';
 
       document.getElementById('fleetList').innerHTML = allTrucks.length
-        ? allTrucks.map(t => `<div class="load-row"><div><b>${t.truckUnit}</b> (${t.equipmentType}) • Driver: <b>${t.driverName}</b></div></div>`).join('')
+        ? allTrucks.map(t => `
+            <div class="load-row">
+              <div>
+                <b>${t.truckUnit}</b> (${t.equipmentType}) • Driver: <b>${t.driverName}</b>
+                ${t.feeFree3Months ? '<span class="tag tag-ok">$0 Fee (3 Mos)</span>' : ''}
+              </div>
+            </div>
+          `).join('')
         : '<small style="color:var(--muted);">No trucks registered.</small>';
     }
 
@@ -705,6 +744,7 @@
           equipmentType: document.getElementById('loadEquip').value,
           loadMode: document.getElementById('loadMode').value,
           role: document.getElementById('loadRole').value,
+          postedByEmail: document.getElementById('loadEmail').value,
         }),
       });
       const out = await res.json();
@@ -813,8 +853,28 @@
       msgEl.innerHTML = `<span style="color:var(--ok);">${out.message}</span>`;
       document.getElementById('loadEmail').value = loggedInUser.email;
       document.getElementById('loadCompany').value = loggedInUser.companyName || '';
+      document.getElementById('cardEmail').value = loggedInUser.email;
+      if (loggedInUser.role === 'TRUCK_OWNER') {
+        document.getElementById('truckEmail').value = loggedInUser.email;
+        document.getElementById('truckCompany').value = loggedInUser.companyName || '';
+      }
       switchPortal(loggedInUser.role);
     });
+
+    async function attachCard() {
+      const email = document.getElementById('cardEmail').value.trim();
+      const cardNumber = document.getElementById('cardNumber').value.trim();
+      const res = await fetch('/api/billing/attach-card', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, cardNumber }),
+      });
+      const out = await res.json();
+      const el = document.getElementById('cardMsg');
+      el.style.color = res.ok ? '#34d399' : '#f87171';
+      el.textContent = out.message || out.error;
+      if (res.ok && out.user) loggedInUser = out.user;
+    }
 
     document.getElementById('truckForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -831,6 +891,7 @@
       });
       const out = await res.json();
       if (!res.ok) { alert(out.error); return; }
+      alert(out.message);
       e.target.reset();
       loadOverview();
     });
