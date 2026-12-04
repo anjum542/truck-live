@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TruckGo — Launch &amp; Pricing Control Room</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 20px; }
+    .wrap { max-width: 1020px; margin: 0 auto; }
+    .box { background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    input, button { padding: 9px 12px; border-radius: 6px; border: 1px solid #374151; background: #1f2937; color: #fff; margin-right: 8px; margin-bottom: 8px; box-sizing: border-box; }
+    button { background: #2563eb; border: none; font-weight: bold; cursor: pointer; }
+    .live-btn { background: #059669; }
+    .warn { background: #b45309; }
+    .hidden { display: none; }
+    .row { border-bottom: 1px solid #1f2937; padding: 6px 0; font-size: 13px; color: #cbd5e1; }
+    .feed-badge { background: #064e3b; border: 1px solid #059669; color: #a7f3d0; padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; }
+    label { font-size: 12px; color: #9ca3af; display: block; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="box" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <div>
+        <h2 style="margin:0;">TruckGo Launch &amp; Pricing Control Room</h2>
+        <small style="color:#9ca3af;">1-Click Launch • Adjust Commissions &amp; Load Fees • 100% Auto Market Fuel Feed</small>
+      </div>
+      <a href="/" style="color:#93c5fd;font-size:13px;">← Back to Portals</a>
+    </div>
+
+    <div class="box">
+      <h3>Staff Sign In</h3>
+      <form id="loginForm">
+        <input id="email" type="email" placeholder="founder@truckgo.local or team@truckgo.local" required />
+        <input id="password" type="password" placeholder="Password" required />
+        <button type="submit">Sign In</button>
+      </form>
+      <div id="loginStatus" style="font-size:13px;color:#9ca3af;"></div>
+    </div>
+
+    <div id="dashboard" class="hidden">
+      <div id="founderControls" class="box hidden">
+        <h3>FOUNDER 1-Click Launch</h3>
+        <button type="button" class="live-btn" onclick="toggleLaunch(true)">1-Click Launch ON (Go Live)</button>
+        <button type="button" class="warn" onclick="toggleLaunch(false)">Set On HOLD</button>
+
+        <hr style="border-color:#1f2937;margin:14px 0;" />
+        <h3>Market-Synced Fuel Rate (Automatic — Read Only)</h3>
+        <div id="autoFuelStatus" class="feed-badge">Loading live market diesel feed...</div>
+
+        <h3>FOUNDER Commission &amp; Load Fee Controls (Up / Down)</h3>
+        <div class="grid-2">
+          <div>
+            <label>Shipper Commission (%)</label>
+            <input id="shipperCommInput" type="number" step="0.1" min="0" value="6" style="width:100%;" />
+          </div>
+          <div>
+            <label>Broker Commission (%)</label>
+            <input id="brokerCommInput" type="number" step="0.1" min="0" value="3" style="width:100%;" />
+          </div>
+          <div>
+            <label>Carrier/Driver Load Fee (&lt; 200 KM) $</label>
+            <input id="feeUnder200Input" type="number" step="0.5" min="0" value="2" style="width:100%;" />
+          </div>
+          <div>
+            <label>Carrier/Driver Load Fee (&ge; 200 KM) $</label>
+            <input id="feeOver200Input" type="number" step="0.5" min="0" value="5" style="width:100%;" />
+          </div>
+        </div>
+        <button type="button" onclick="savePricingControls()" style="margin-top:6px;">Save &amp; Apply Updated Commissions &amp; Fees</button>
+
+        <hr style="border-color:#1f2937;margin:14px 0;" />
+        <h4>Create TEAM Member (Restricted Access)</h4>
+        <form id="createTeamForm">
+          <input id="teamName" placeholder="Team Name" required />
+          <input id="teamEmail" type="email" placeholder="Team Email" required />
+          <input id="teamPass" type="password" minlength="6" placeholder="Password (min 6 chars)" required />
+          <button type="submit">Add TEAM Account</button>
+        </form>
+        <div id="teamList"></div>
+      </div>
+
+      <div class="box">
+        <h3>Auto-Verified Accounts &amp; Early-Bird Spots</h3>
+        <div id="usersList">Loading...</div>
+      </div>
+
+      <div id="auditWrap" class="box hidden">
+        <h3>FOUNDER Audit Log</h3>
+        <div id="auditList">Loading...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let token = null;
+    let staff = null;
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/staff/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('email').value,
+          password: document.getElementById('password').value,
+        }),
+      });
+      const data = await res.json();
+      const st = document.getElementById('loginStatus');
+      if (!res.ok) { st.style.color = '#f87171'; st.textContent = data.error; return; }
+
+      token = data.token;
+      staff = data.staff;
+      st.style.color = '#34d399';
+      st.textContent = `Signed in as ${staff.name} (${staff.role})`;
+      document.getElementById('dashboard').classList.remove('hidden');
+
+      if (data.pricing) {
+        document.getElementById('shipperCommInput').value = data.pricing.shipperCommPercent;
+        document.getElementById('brokerCommInput').value = data.pricing.brokerCommPercent;
+        document.getElementById('feeUnder200Input').value = data.pricing.carrierFeeUnder200Km;
+        document.getElementById('feeOver200Input').value = data.pricing.carrierFeeOver200Km;
+        document.getElementById('autoFuelStatus').innerHTML =
+          `<b>Live Market Diesel Rate:</b> $${Number(data.pricing.fuelPricePerGal).toFixed(2)}/gal • <b>Source:</b> ${data.pricing.fuelFeedSource} • <b>Auto-Synced:</b> ${new Date(data.pricing.fuelLastSyncedAt).toLocaleString()}`;
+      }
+
+      const isFounder = staff.role === 'FOUNDER';
+      document.getElementById('founderControls').classList.toggle('hidden', !isFounder);
+      document.getElementById('auditWrap').classList.toggle('hidden', !isFounder);
+      refreshAdmin();
+    });
+
+    async function savePricingControls() {
+      const res = await fetch('/api/founder/pricing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          shipperCommPercent: document.getElementById('shipperCommInput').value,
+          brokerCommPercent: document.getElementById('brokerCommInput').value,
+          carrierFeeUnder200Km: document.getElementById('feeUnder200Input').value,
+          carrierFeeOver200Km: document.getElementById('feeOver200Input').value,
+        }),
+      });
+      const out = await res.json();
+      alert(out.message || out.error);
+      refreshAdmin();
+    }
+
+    document.getElementById('createTeamForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/founder/team', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: document.getElementById('teamName').value,
+          email: document.getElementById('teamEmail').value,
+          password: document.getElementById('teamPass').value,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error); return; }
+      e.target.reset();
+      refreshAdmin();
+    });
+
+    async function refreshAdmin() {
+      const uRes = await fetch('/api/staff/users', { headers: { Authorization: `Bearer ${token}` } });
+      if (uRes.ok) {
+        const uData = await uRes.json();
+        document.getElementById('usersList').innerHTML = (uData.users && uData.users.length)
+          ? uData.users.map(u => `<div class="row">#${u.spotNumber} <b>${u.name}</b> (${u.companyName || ''}) • ${u.role} • $${Number(u.subscriptionFee || 0).toFixed(2)}/mo • ${u.verificationStatus} ${u.cardLast4 ? '• Card •••• ' + u.cardLast4 : ''}</div>`).join('')
+          : '<div style="color:#9ca3af;">No registered accounts yet.</div>';
+      }
+
+      if (staff && staff.role === 'FOUNDER') {
+        const tRes = await fetch('/api/founder/team', { headers: { Authorization: `Bearer ${token}` } });
+        if (tRes.ok) {
+          const tData = await tRes.json();
+          document.getElementById('teamList').innerHTML = (tData.team || []).map(t => `
+            <div class="row">
+              <b>${t.name}</b> (${t.email}) — <span>${t.isActive ? 'ACTIVE' : 'DISABLED'}</span>
+              <button type="button" onclick="toggleTeam(${t.id}, ${!t.isActive})" style="padding:4px 8px;font-size:12px;margin-left:8px;">
+                ${t.isActive ? 'Disable' : 'Enable'}
+              </button>
+            </div>
+          `).join('');
+        }
+
+        const aRes = await fetch('/api/founder/audit-logs', { headers: { Authorization: `Bearer ${token}` } });
+        if (aRes.ok) {
+          const aData = await aRes.json();
+          document.getElementById('auditList').innerHTML = (aData.auditLogs || []).map(l => `
+            <div class="row">[${l.actorRole}] ${l.actorEmail} → <b>${l.action}</b> (${l.time})</div>
+          `).join('');
+        }
+      }
+    }
+
+    async function toggleTeam(id, isActive) {
+      await fetch(`/api/founder/team/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ isActive }),
+      });
+      refreshAdmin();
+    }
+
+    async function toggleLaunch(isLaunched) {
+      const res = await fetch('/api/founder/toggle-launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ isLaunched }),
+      });
+      if (res.ok) {
+        alert(isLaunched ? 'TruckGo is now LIVE!' : 'TruckGo is now on HOLD.');
+        refreshAdmin();
+      }
+    }
+  </script>
+</body>
+</html>
