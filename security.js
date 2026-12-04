@@ -15,7 +15,7 @@ const SUSPICIOUS_PATTERNS = [
   /\.\.\//
 ];
 
-function createRateLimiter({ windowMs = 60000, maxRequests = 90 }) {
+function createRateLimiter({ windowMs = 60000, maxRequests = 100 }) {
   const hits = new Map();
 
   setInterval(() => {
@@ -71,9 +71,7 @@ function isSafeAttachment(fileName, fileDataBase64) {
   const dotIdx = cleanName.lastIndexOf('.');
   const ext = dotIdx >= 0 ? cleanName.slice(dotIdx) : '';
 
-  if (BLOCKED_EXTENSIONS.has(ext)) {
-    return false;
-  }
+  if (BLOCKED_EXTENSIONS.has(ext)) return false;
 
   if (typeof fileDataBase64 === 'string') {
     const lowerHeader = fileDataBase64.slice(0, 120).toLowerCase();
@@ -89,8 +87,7 @@ function isSafeAttachment(fileName, fileDataBase64) {
     const base64Part = fileDataBase64.includes(',')
       ? fileDataBase64.split(',')[1]
       : fileDataBase64;
-    const approxBytes = Buffer.byteLength(base64Part || '', 'base64');
-    if (approxBytes > 5 * 1024 * 1024) {
+    if (Buffer.byteLength(base64Part || '', 'base64') > 5 * 1024 * 1024) {
       return false;
     }
   }
@@ -113,20 +110,13 @@ function applySecurityShield(app) {
 
   app.use((req, res, next) => {
     if (req.body && scanObjectForAttacks(req.body)) {
-      return res.status(400).json({
-        error: 'Blocked potentially unsafe input payload.'
-      });
+      return res.status(400).json({ error: 'Blocked potentially unsafe input payload.' });
     }
-
     if (req.path === '/api/messages' && req.method === 'POST' && req.body) {
-      const ok = isSafeAttachment(req.body.fileName, req.body.fileDataBase64);
-      if (!ok) {
-        return res.status(400).json({
-          error: 'Unsafe or oversized file blocked. Allowed docs/images up to 5MB only.'
-        });
+      if (!isSafeAttachment(req.body.fileName, req.body.fileDataBase64)) {
+        return res.status(400).json({ error: 'Unsafe or oversized file blocked. Allowed docs/images up to 5MB only.' });
       }
     }
-
     return next();
   });
 }
