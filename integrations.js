@@ -1,29 +1,51 @@
 const crypto = require('crypto');
 
-// Payment Gateway Hook (Ready for Stripe / live processor keys)
 async function createEscrowHold({ amountUsd, currency = 'usd', customerEmail, referenceCode }) {
   const cleanAmount = Number(amountUsd || 0);
   if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
     throw new Error('Invalid payment amount for escrow hold.');
   }
 
-  // When STRIPE_SECRET_KEY is configured, connect live PaymentIntent / Hold flow here
   if (process.env.STRIPE_SECRET_KEY) {
+    const body = new URLSearchParams({
+      amount: String(Math.round(cleanAmount * 100)),
+      currency: String(currency || 'usd').toLowerCase(),
+      capture_method: 'manual',
+      'metadata[referenceCode]': String(referenceCode || ''),
+      'metadata[customerEmail]': String(customerEmail || ''),
+    });
+
+    const resp = await fetch('https://api.stripe.com/v1/payment_intents', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body,
+    });
+
+    if (!resp.ok) {
+      const errText = await resp.text();
+      throw new Error(`Stripe hold failed: ${errText}`);
+    }
+
+    const intent = await resp.json();
     return {
-      provider: 'stripe_live_ready',
-      mode: 'live_key_present',
-      holdId: `pi_live_${crypto.randomBytes(10).toString('hex')}`,
+      provider: 'stripe_live',
+      mode: 'manual_capture_hold',
+      holdId: intent.id,
+      clientSecret: intent.client_secret,
       amountUsd: Number(cleanAmount.toFixed(2)),
       currency,
       customerEmail,
       referenceCode,
-      status: 'REQUIRES_CAPTURE_OR_HOLD',
+      status: intent.status || 'requires_payment_method',
     };
   }
 
   return {
     provider: 'truckgo_escrow_hook',
-    mode: 'simulated_until_key_added',
+    mode: 'simulated_until_stripe_key_added',
     holdId: `hold_${crypto.randomBytes(8).toString('hex')}`,
     amountUsd: Number(cleanAmount.toFixed(2)),
     currency,
@@ -33,7 +55,6 @@ async function createEscrowHold({ amountUsd, currency = 'usd', customerEmail, re
   };
 }
 
-// Live Map & Route Distance Hook (Ready for Google Maps / Mapbox API key)
 async function resolveLiveRouteDistance({ origin, destination, fallbackCalculator }) {
   if (process.env.MAPS_API_KEY && origin && destination) {
     try {
@@ -53,22 +74,28 @@ async function resolveLiveRouteDistance({ origin, destination, fallbackCalculato
         }
       }
     } catch {
-      // Fall back cleanly to built-in distance calculator
+      // Fall back to built-in distance calculator
     }
   }
 
-  const base = typeof fallbackCalculator === 'function' ? fallbackCalculator(origin, destination) : { miles: 0, kilometers: 0 };
+  const base =
+    typeof fallbackCalculator === 'function'
+      ? fallbackCalculator(origin, destination)
+      : { miles: 0, kilometers: 0 };
+
   return { ...base, source: 'built_in_geo_engine' };
 }
 
-// Live GPS Ping Formatter for Driver / Truck Tracking
 function formatGpsPing({ loadCode, city, lat = null, lng = null, driverRestMode = false }) {
   return {
     loadCode,
     trackingActive: !driverRestMode,
     driverRestMode: Boolean(driverRestMode),
     city: city || 'Unknown',
-    coords: lat !== null && lng !== null ? { lat: Number(lat), lng: Number(lng) } : null,
+    coords:
+      lat !== null && lng !== null && lat !== '' && lng !== ''
+        ? { lat: Number(lat), lng: Number(lng) }
+        : null,
     updatedAt: new Date().toISOString(),
   };
 }
