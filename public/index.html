@@ -114,6 +114,15 @@
       padding: 16px;
       margin-bottom: 14px;
     }
+    .offer-banner {
+      background: #0b2454;
+      border: 1px solid var(--orange);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
     .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
     @media (max-width: 760px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
@@ -176,7 +185,7 @@
 </head>
 <body>
   <div class="wrap">
-    <div id="launchBanner" class="card hold" style="padding:10px 14px;"><b>Launch Status:</b> Checking...</div>
+    <div id="launchBanner" class="card hold" style="padding:10px 14px;"><b>Launch Mode Status:</b> Checking...</div>
 
     <div class="hero-header">
       <div class="brand-lockup">
@@ -227,6 +236,9 @@
         </select>
       </div>
     </div>
+
+    <!-- Role-Specific Offer Only (Other roles' offers remain hidden) -->
+    <div id="roleOfferBox" class="offer-banner"></div>
 
     <div class="stats-4">
       <div class="stat-card">
@@ -430,13 +442,17 @@
             <input id="authEmail" type="email" placeholder="Email Address" required />
             <input id="authPass" type="password" placeholder="Password (optional)" />
             <div id="signupRoleDocs">
-              <select id="authRole">
+              <select id="authRole" onchange="switchPortal(this.value)">
                 <option value="SHIPPER">Shipper</option>
                 <option value="BROKER">Broker</option>
                 <option value="TRUCK_OWNER">Truck Owner</option>
                 <option value="DRIVER">Driver</option>
               </select>
               <input id="authDocsInput" placeholder="Verification Document(s)" />
+              <input id="authRefCode" placeholder="Referral Code (if referred)" />
+            </div>
+            <div style="font-size:11px;color:#fdba74;margin-bottom:8px;">
+              All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.
             </div>
             <button type="submit">Continue</button>
           </form>
@@ -467,6 +483,17 @@
     let allTrucks = [];
     let truckSizesList = [];
 
+    const ROLE_OFFERS = {
+      SHIPPER: '<b>Shipper Offer:</b> Refer another Shipper or Broker and get <b>0% commission on 3 loads</b>. All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.',
+      BROKER: '<b>Broker Offer:</b> Refer another Shipper or Broker and get <b>0% commission on 3 loads</b>. All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.',
+      TRUCK_OWNER: '<b>Truck Owner Offer:</b> Fee-free benefit applies once your subscription is active. All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.',
+      DRIVER: '<b>Driver Offer:</b> Your driver portal offer is shown here. All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.',
+    };
+
+    function renderRoleOffer() {
+      document.getElementById('roleOfferBox').innerHTML = ROLE_OFFERS[activePortal] || ROLE_OFFERS.SHIPPER;
+    }
+
     function getCargoLabel(l) {
       return l.cargoItem || l.cargoType || l.commodity || 'General Freight';
     }
@@ -489,6 +516,8 @@
     function switchPortal(role) {
       activePortal = role;
       document.getElementById('portalRoleSelect').value = role;
+      document.getElementById('authRole').value = role;
+      renderRoleOffer();
       const canPost = role === 'SHIPPER' || role === 'BROKER';
       document.getElementById('postLoadCard').classList.toggle('hidden', !canPost);
       if (canPost) document.getElementById('loadRole').value = role;
@@ -527,6 +556,7 @@
     }
 
     async function loadOverview() {
+      renderRoleOffer();
       const res = await fetch('/api/overview');
       const data = await res.json();
       truckSizesList = data.truckSizes || [];
@@ -544,7 +574,7 @@
       } else {
         banner.className = 'card hold';
         banner.style.padding = '10px 14px';
-        banner.innerHTML = '<b>Launch Status:</b> Platform is on <b>HOLD</b> until Founder enables 1-Click Launch.';
+        banner.innerHTML = '<b>Launch Mode Status:</b> Platform is in <b>Launch Mode / HOLD</b> until Founder enables 1-Click Launch.';
       }
 
       const totalMiles = allLoads.reduce((s, x) => s + Number(x.miles || 0), 0);
@@ -773,6 +803,7 @@
           password: document.getElementById('authPass').value,
           role: document.getElementById('authRole').value,
           docs: document.getElementById('authDocsInput').value,
+          refCode: document.getElementById('authRefCode').value,
         }),
       });
       const out = await res.json();
