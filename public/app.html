@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TruckGo Mobile — Smarter Logistics. Stronger Connections.</title>
+  <style>
+    :root {
+      --bg-main: #070e1d;
+      --bg-card: #0e182d;
+      --bg-soft: #13213d;
+      --bg-input: #172645;
+      --border: #23365e;
+      --blue-1: #0b4fd6;
+      --blue-2: #062878;
+      --orange: #f97316;
+      --orange-hover: #ea580c;
+      --text: #f8fafc;
+      --muted: #9fb0cc;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px 12px 84px 12px;
+      font-family: Arial, sans-serif;
+      background: var(--bg-main);
+      color: var(--text);
+    }
+    .phone-wrap {
+      max-width: 440px;
+      margin: 0 auto;
+    }
+    .app-top {
+      background: linear-gradient(135deg, #07193a, #0b2b66);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-box { display: flex; align-items: center; gap: 10px; }
+    .wordmark { font-size: 22px; font-weight: 800; font-style: italic; line-height: 1; }
+    .wordmark span { color: var(--orange); }
+    .tagline { font-size: 10px; color: #cbd5e1; margin-top: 3px; }
+    .top-link {
+      font-size: 11px;
+      font-weight: bold;
+      color: #fdba74;
+      text-decoration: none;
+      background: #3b1c08;
+      border: 1px solid var(--orange);
+      padding: 6px 9px;
+      border-radius: 8px;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: bold;
+      color: #6ee7b7;
+      background: #064e3b;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    .route-title { font-size: 20px; font-weight: 800; margin: 4px 0 8px 0; }
+    .meta-line { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: bold;
+      padding: 3px 8px;
+      border-radius: 6px;
+      margin: 0 5px 5px 0;
+      background: #17356e;
+      color: #93c5fd;
+    }
+    .tag-orange { background: #4a1e07; color: #fdba74; }
+    .tag-ok { background: #064e3b; color: #6ee7b7; }
+    .map-box {
+      background: linear-gradient(90deg, #10254a, #17356e, #10254a);
+      border: 1px solid #2b4980;
+      border-radius: 12px;
+      padding: 14px;
+      margin: 10px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: bold;
+    }
+    .gps-line { flex: 1; height: 3px; background: var(--orange); margin: 0 10px; position: relative; border-radius: 3px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    label.lbl { display: block; font-size: 11px; font-weight: bold; color: #cbd5e1; margin-bottom: 3px; }
+    input, select, button {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text);
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+    button {
+      background: var(--orange);
+      color: #ffffff;
+      border: none;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: var(--orange-hover); }
+    .btn-blue { background: var(--blue-1); }
+    .btn-blue:hover { background: #1d4ed8; }
+    .btn-dark { background: var(--bg-soft); border: 1px solid var(--border); }
+    .load-card {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #091326;
+      border-top: 1px solid var(--border);
+      padding: 8px 10px;
+      z-index: 50;
+    }
+    .bottom-inner {
+      max-width: 440px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .b-tab {
+      margin: 0;
+      padding: 7px 4px;
+      font-size: 11px;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+    }
+    .b-tab.active {
+      background: var(--orange);
+      color: #ffffff;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="phone-wrap">
+    <div class="app-top">
+      <div class="brand-box">
+        <svg width="42" height="42" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="appBlue" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0e58e8"/>
+              <stop offset="100%" stop-color="#062266"/>
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#appBlue)" stroke="#dbeafe" stroke-width="2"/>
+          <path d="M12 31C19 20 35 16 47 21" stroke="#f97316" stroke-width="3.5" stroke-linecap="round"/>
+          <path d="M51 9C47.1 9 44 12.1 44 16C44 21.2 51 28 51 28C51 28 58 21.2 58 16C58 12.1 54.9 9 51 9ZM51 18.5C49.6 18.5 48.5 17.4 48.5 16C48.5 14.6 49.6 13.5 51 13.5C52.4 13.5 53.5 14.6 53.5 16C53.5 17.4 52.4 18.5 51 18.5Z" fill="#f97316"/>
+          <path d="M11 39L35 28V42H11V39Z" fill="#ffffff"/>
+          <path d="M36 31H44L49 36V43H36V31Z" fill="#f8fafc"/>
+          <circle cx="24" cy="44" r="4.5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+          <circle cx="33" cy="44" r="4.5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+          <circle cx="44" cy="44" r="4.5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+        </svg>
+        <div>
+          <div class="wordmark">Truck<span>Go</span></div>
+          <div class="tagline">Smarter Logistics. Stronger Connections.</div>
+        </div>
+      </div>
+      <a href="/index.html" class="top-link">Desktop Web</a>
+    </div>
+
+    <!-- TAB 1: HOME -->
+    <div id="tabHome">
+      <div class="card">
+        <div class="status-pill">● Active Load</div>
+        <div id="heroRouteTitle" class="route-title">No Active Load Yet</div>
+        <div id="heroCargoPickup" class="meta-line">Cargo Item: — • Pickup: —</div>
+        <div id="heroMetrics" class="meta-line">0 Miles • $3.62/gal • $0.00 Payout</div>
+        <button type="button" onclick="openTab('LOADS')">View Load Details &gt;</button>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <b style="font-size:14px;">📡 Live GPS Tracking</b>
+          <span id="gpsBadge" class="tag tag-ok" style="margin:0;">● On Track</span>
+        </div>
+        <div class="map-box">
+          <span>📍 Pickup</span>
+          <div class="gps-line"></div>
+          <span>🚛</span>
+          <div class="gps-line"></div>
+          <span>🏁 Delivery</span>
+        </div>
+        <div id="gpsStatusText" class="meta-line">Status: Waiting for active shipment</div>
+        <div class="grid-2" style="margin-top:6px;">
+          <button type="button" id="restModeBtn" class="btn-dark" onclick="toggleRest()" style="margin:0;">🛏 Rest Mode</button>
+          <button type="button" class="btn-blue" onclick="sendGps()" style="margin:0;">➤ Navigate / GPS</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: LOADS -->
+    <div id="tabLoads" class="hidden">
+      <div class="card">
+        <h3 style="margin:0 0 8px 0;">Available &amp; Active Loads</h3>
+        <input id="mobSearch" placeholder="Search Cargo (Meat, Rice) or City..." oninput="renderMobileLoads()" />
+        <div id="mobLoadsList"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 8px 0;">Quick Post Load</h3>
+        <form id="mobPostForm">
+          <label class="lbl" for="mCompany">Company Name</label>
+          <input id="mCompany" placeholder="Company Name" required />
+          <label class="lbl" for="mEmail">Email Address</label>
+          <input id="mEmail" type="email" placeholder="Poster Email" required />
+          <label class="lbl" for="mCargo">Cargo Item (What is the load? e.g. Meat, Rice)</label>
+          <input id="mCargo" placeholder="e.g. Meat, Rice" required />
+          <div class="grid-2">
+            <div>
+              <label class="lbl" for="mOrigin">Pickup Location</label>
+              <input id="mOrigin" placeholder="Dallas, TX" required />
+            </div>
+            <div>
+              <label class="lbl" for="mDest">Delivery Location</label>
+              <input id="mDest" placeholder="Atlanta, GA" required />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="lbl" for="mDate">Pickup Date</label>
+              <input id="mDate" type="date" required />
+            </div>
+            <div>
+              <label class="lbl" for="mTime">Pickup Time</label>
+              <input id="mTime" type="time" required />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="lbl" for="mWeight">Weight (lbs)</label>
+              <input id="mWeight" type="number" value="32000" required />
+            </div>
+            <div>
+              <label class="lbl" for="mEquip">Truck Size</label>
+              <select id="mEquip"></select>
+            </div>
+          </div>
+          <label style="display:flex;align-items:center;font-size:12px;margin-bottom:8px;">
+            <input id="mAgree" type="checkbox" style="width:auto;margin:0 6px 0 0;" required />
+            <span>Confirm Freight Rate, Commission &amp; Total Amount</span>
+          </label>
+          <button type="submit">Post Load</button>
+        </form>
+        <div id="mPostMsg" style="font-size:12px;"></div>
+      </div>
+    </div>
+
+    <!-- TAB 3: TRACKING -->
+    <div id="tabTracking" class="hidden">
+      <div class="card">
+        <h3 style="margin:0 0 8px 0;">Shipment GPS &amp; Rest Controls</h3>
+        <div id="mobTrackingList"></div>
+      </div>
+    </div>
+
+    <!-- TAB 4: PROFILE -->
+    <div id="tabProfile" class="hidden">
+      <div class="card">
+        <h3 style="margin:0 0 8px 0;">Driver / Carrier Acceptance Details</h3>
+        <input id="mAccCompany" placeholder="Carrier / Company" />
+        <input id="mAccTruck" placeholder="Truck # (e.g. TG-1023)" />
+        <input id="mAccDriver" placeholder="Driver Name" />
+        <input id="mAccPhone" placeholder="Driver Phone" />
+        <label style="display:flex;align-items:center;font-size:12px;">
+          <input id="mAccAgree" type="checkbox" style="width:auto;margin:0 6px 0 0;" />
+          <span>Agree to accept load &amp; share Truck + Driver info</span>
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Navigation Bar -->
+  <div class="bottom-nav">
+    <div class="bottom-inner">
+      <button type="button" class="b-tab active" data-t="HOME" onclick="openTab('HOME')">🏠 Home</button>
+      <button type="button" class="b-tab" data-t="LOADS" onclick="openTab('LOADS')">📦 Loads</button>
+      <button type="button" class="b-tab" data-t="TRACKING" onclick="openTab('TRACKING')">📍 Tracking</button>
+      <button type="button" class="b-tab" data-t="PROFILE" onclick="openTab('PROFILE')">👤 Profile</button>
+    </div>
+  </div>
+
+  <script>
+    let allLoads = [];
+    let currentActiveLoad = null;
+
+    function getCargo(l) {
+      return l.cargoItem || l.cargoType || l.commodity || 'General Freight';
+    }
+
+    function getPickup(l) {
+      return `Pickup: ${l.pickupDate || 'Date N/A'}${l.pickupTime ? ' • ' + l.pickupTime : ''}`;
+    }
+
+    function openTab(t) {
+      document.querySelectorAll('.b-tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
+      document.getElementById('tabHome').classList.toggle('hidden', t !== 'HOME');
+      document.getElementById('tabLoads').classList.toggle('hidden', t !== 'LOADS');
+      document.getElementById('tabTracking').classList.toggle('hidden', t !== 'TRACKING');
+      document.getElementById('tabProfile').classList.toggle('hidden', t !== 'PROFILE');
+    }
+
+    async function loadData() {
+      const res = await fetch('/api/overview');
+      const data = await res.json();
+      allLoads = data.loads || [];
+      const sizes = data.truckSizes || [];
+
+      const sel = document.getElementById('mEquip');
+      if (!sel.innerHTML && sizes.length) {
+        sel.innerHTML = sizes.map(s => `<option value="${s}">${s}</option>`).join('');
+      }
+
+      const dInp = document.getElementById('mDate');
+      const tInp = document.getElementById('mTime');
+      if (!dInp.value) {
+        const tom = new Date();
+        tom.setDate(tom.getDate() + 1);
+        dInp.value = tom.toISOString().split('T')[0];
+      }
+      if (!tInp.value) tInp.value = '09:00';
+
+      currentActiveLoad = allLoads.find(l => l.status === 'ACTIVE') || allLoads[0] || null;
+      renderHero();
+      renderMobileLoads();
+    }
+
+    function renderHero() {
+      const l = currentActiveLoad;
+      if (!l) {
+        document.getElementById('heroRouteTitle').textContent = 'No Active Load Yet';
+        document.getElementById('heroCargoPickup').textContent = 'Cargo Item: — • Pickup: —';
+        document.getElementById('heroMetrics').textContent = '0 Miles • $3.62/gal • $0.00 Payout';
+        document.getElementById('gpsStatusText').textContent = 'Status: Waiting for active shipment';
+        return;
+      }
+      document.getElementById('heroRouteTitle').textContent = `${l.origin} → ${l.destination}`;
+      document.getElementById('heroCargoPickup').textContent = `Cargo Item: ${getCargo(l)} • ${getPickup(l)}`;
+      document.getElementById('heroMetrics').textContent = `${l.miles || 0} Miles • $${Number(l.fuelPricePerGal || 3.62).toFixed(2)}/gal • $${Number(l.carrierNetPayout || l.totalRateAmount || 0).toFixed(2)}`;
+
+      const isRest = Boolean(l.driverRestMode);
+      const badge = document.getElementById('gpsBadge');
+      badge.textContent = isRest ? '● Rest Mode' : '● On Track';
+      badge.className = isRest ? 'tag tag-orange' : 'tag tag-ok';
+      document.getElementById('gpsStatusText').textContent = isRest
+        ? 'Rest Mode Active — Location sharing is OFF'
+        : `Live Location: ${l.trackingCity || l.origin} • ${getPickup(l)}`;
+    }
+
+    function renderMobileLoads() {
+      const q = (document.getElementById('mobSearch').value || '').toLowerCase().trim();
+      const list = allLoads.filter(l => !q || `${l.loadCode} ${getCargo(l)} ${l.origin} ${l.destination}`.toLowerCase().includes(q));
+
+      document.getElementById('mobLoadsList').innerHTML = list.length
+        ? list.map(l => `
+            <div class="load-card">
+              <span class="tag">${l.loadCode}</span>
+              <span class="tag tag-orange">Cargo: ${getCargo(l)}</span>
+              <span class="tag tag-ok">${getPickup(l)}</span>
+              <div style="font-size:15px;font-weight:bold;margin-top:4px;">${l.origin} → ${l.destination}</div>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                ${l.miles} mi • Freight: $${Number(l.freightRateAmount).toFixed(2)} • Total: $${Number(l.totalRateAmount).toFixed(2)}
+              </div>
+              <div class="grid-2" style="margin-top:8px;">
+                ${l.status === 'NEW' ? `<button type="button" onclick="acceptMobLoad('${l.loadCode}')" style="margin:0;background:#059669;">Accept Load</button>` : `<button type="button" class="btn-blue" onclick="completeMobLoad('${l.loadCode}')" style="margin:0;">Complete</button>`}
+                <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="display:flex;align-items:center;justify-content:center;background:#17356e;color:#fff;border-radius:9px;font-size:12px;font-weight:bold;text-decoration:none;">Receipt</a>
+              </div>
+            </div>
+          `).join('')
+        : '<div style="color:var(--muted);font-size:12px;">No loads found.</div>';
+
+      const active = allLoads.filter(l => l.status === 'ACTIVE');
+      document.getElementById('mobTrackingList').innerHTML = active.length
+        ? active.map(l => `
+            <div class="load-card">
+              <b>${l.loadCode}</b> • <span class="tag tag-orange">${getCargo(l)}</span><br/>
+              <small>${getPickup(l)}</small><br/>
+              <div>${l.origin} → ${l.destination}</div>
+              <div style="font-size:12px;color:#6ee7b7;margin-top:4px;">${l.driverRestMode ? 'REST MODE' : 'LIVE: ' + (l.trackingCity || l.origin)}</div>
+            </div>
+          `).join('')
+        : '<div style="color:var(--muted);font-size:12px;">No active shipments.</div>';
+    }
+
+    document.getElementById('mobPostForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cargoItem = document.getElementById('mCargo').value.trim();
+      const res = await fetch('/api/loads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyName: document.getElementById('mCompany').value,
+          postedByEmail: document.getElementById('mEmail').value,
+          postedByRole: 'SHIPPER',
+          cargoItem,
+          cargoType: cargoItem,
+          origin: document.getElementById('mOrigin').value,
+          destination: document.getElementById('mDest').value,
+          pickupDate: document.getElementById('mDate').value,
+          pickupTime: document.getElementById('mTime').value,
+          weightLbs: document.getElementById('mWeight').value,
+          equipmentType: document.getElementById('mEquip').value,
+          loadMode: 'Full Load',
+          agreed: document.getElementById('mAgree').checked,
+        }),
+      });
+      const out = await res.json();
+      const el = document.getElementById('mPostMsg');
+      el.style.color = res.ok ? '#34d399' : '#f87171';
+      el.textContent = out.message || out.error;
+      if (res.ok) {
+        document.getElementById('mAgree').checked = false;
+        loadData();
+      }
+    });
+
+    async function acceptMobLoad(loadCode) {
+      if (!document.getElementById('mAccAgree').checked) {
+        alert('Please open Profile tab and tick Agree first.');
+        return;
+      }
+      const res = await fetch(`/api/loads/${loadCode}/accept`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          acceptedByCompany: document.getElementById('mAccCompany').value || 'Carrier Fleet',
+          truckUnit: document.getElementById('mAccTruck').value || 'TG-1023',
+          driverName: document.getElementById('mAccDriver').value || 'Driver',
+          driverPhone: document.getElementById('mAccPhone').value || 'On File',
+          agreed: true,
+        }),
+      });
+      const out = await res.json();
+      alert(out.message || out.error);
+      loadData();
+    }
+
+    async function completeMobLoad(loadCode) {
+      const res = await fetch(`/api/loads/${loadCode}/complete`, { method: 'POST' });
+      const out = await res.json();
+      alert(out.message || out.error);
+      loadData();
+    }
+
+    async function toggleRest() {
+      if (!currentActiveLoad) return;
+      const nextRest = !currentActiveLoad.driverRestMode;
+      await fetch(`/api/loads/${currentActiveLoad.loadCode}/location`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driverRestMode: nextRest }),
+      });
+      loadData();
+    }
+
+    async function sendGps() {
+      if (!currentActiveLoad) {
+        alert('No active load to navigate.');
+        return;
+      }
+      if (!navigator.geolocation) {
+        alert('GPS not supported in this browser.');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(5));
+        const lng = Number(pos.coords.longitude.toFixed(5));
+        await fetch(`/api/loads/${currentActiveLoad.loadCode}/location`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            driverRestMode: false,
+            trackingCity: `GPS (${lat}, ${lng})`,
+            lat,
+            lng,
+          }),
+        });
+        loadData();
+      }, () => alert('Location permission denied.'));
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
