@@ -30,7 +30,6 @@
       body * { visibility: hidden; }
       #printArea, #printArea * { visibility: visible; }
       #printArea { position: fixed; left: 0; top: 0; width: 100%; }
-      .no-print { display: none !important; }
     }
   </style>
 </head>
@@ -39,7 +38,6 @@
     <div id="launchBanner" class="box hold"><b>Launch Status:</b> Checking...</div>
     <div id="alertBanner" class="alert-box hidden"></div>
 
-    <!-- Header & 4 Portals -->
     <div class="box">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -52,7 +50,7 @@
           </svg>
           <div>
             <h2 style="margin:0;">TruckGo</h2>
-            <small style="color:#9ca3af;">US Truck Sizes • Separate Freight + Commission • KM-Based Load Fee • Subscription Promo After Login</small>
+            <small style="color:#9ca3af;">US Truck Sizes • Separate Freight + Commission • KM-Based Load Fee • Live GPS &amp; Rest Mode</small>
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -69,7 +67,6 @@
       </div>
     </div>
 
-    <!-- 1. Sign Up / Sign In + Portal Docs & 2. Private Subscription Offer / Commission (Revealed Only After Login) -->
     <div class="grid-2">
       <div class="box">
         <h3>1. Account Sign Up / Sign In &amp; Portal Documents</h3>
@@ -117,7 +114,6 @@
       </div>
     </div>
 
-    <!-- 3. Shipper & Broker Load Posting (US Truck Sizes + Separate Freight Rate, Commission & Total Rate) -->
     <div id="postSection" class="box">
       <h3>3. Post Load (Shipper / Broker) — US Truck Size, Auto Distance &amp; Fuel, Separate Rate &amp; Commission</h3>
       <div class="grid-2">
@@ -157,7 +153,6 @@
       <div id="loadPostMsg" style="font-size:13px;"></div>
     </div>
 
-    <!-- 4 & 5. Truck Owner Fleet & Carrier/Driver Load Search -->
     <div class="grid-2">
       <div id="fleetSection" class="box">
         <h3>4. Truck Owner Fleet &amp; Driver Assignment</h3>
@@ -198,7 +193,6 @@
       </div>
     </div>
 
-    <!-- 6. Portal Breakdown: New Loads | Active / Accepted Loads | Delivered Loads + Monthly Print -->
     <div class="box">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <h3 style="margin:0;">6. Portal Breakdown: New Loads • Active (Accepted) • Delivered + Monthly Print</h3>
@@ -216,7 +210,7 @@
           <div id="newLoadsList"></div>
         </div>
         <div class="box" style="margin:0;">
-          <h4>Active / Accepted Loads (Tracking &amp; Rest)</h4>
+          <h4>Active / Accepted Loads (GPS, Tracking &amp; Rest)</h4>
           <div id="activeLoadsList"></div>
         </div>
         <div class="box" style="margin:0;">
@@ -226,7 +220,6 @@
       </div>
     </div>
 
-    <!-- 7 & 8. Messages/Files & Driver Referral Pool -->
     <div class="grid-2">
       <div class="box">
         <h3>7. Load Messages &amp; File Sharing</h3>
@@ -653,7 +646,8 @@
               <small style="color:#93c5fd;">Truck: <b>${l.acceptedTruckUnit || ''}</b> • Driver: <b>${l.acceptedDriverName || ''}</b> (${l.acceptedDriverPhone || ''}) • Carrier: ${l.acceptedByCompany || ''}</small><br/>
               <small>Tracking: <b>${l.driverRestMode ? 'REST MODE (Location OFF)' : 'LIVE (' + (l.trackingCity || l.origin) + ')'}</b></small><br/>
               ${activePortal === 'DRIVER'
-                ? `<button type="button" onclick="toggleRestMode('${l.loadCode}', ${!l.driverRestMode})" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#b45309;">${l.driverRestMode ? 'Location ON (Resume)' : 'Rest Mode (Location OFF)'}</button>`
+                ? `<button type="button" onclick="toggleRestMode('${l.loadCode}', ${!l.driverRestMode})" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#b45309;">${l.driverRestMode ? 'Location ON (Resume)' : 'Rest Mode (Location OFF)'}</button>
+                   <button type="button" onclick="sendLiveGpsPing('${l.loadCode}')" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#0f766e;">Send Live GPS</button>`
                 : ''}
               ${(activePortal === 'TRUCK_OWNER' || activePortal === 'SHIPPER' || activePortal === 'BROKER')
                 ? `<button type="button" onclick="pingLocation('${l.loadCode}')" style="width:auto;display:inline-block;padding:4px 8px;font-size:12px;margin-top:6px;background:#334155;">Update Track City</button>`
@@ -675,6 +669,35 @@
             </div>
           `).join('')
         : '<small style="color:#9ca3af;">No delivered loads yet.</small>';
+    }
+
+    async function sendLiveGpsPing(loadCode) {
+      if (!navigator.geolocation) {
+        alert('Geolocation is not supported on this browser.');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(5));
+          const lng = Number(pos.coords.longitude.toFixed(5));
+          const res = await fetch(`/api/loads/${loadCode}/location`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              driverRestMode: false,
+              trackingCity: `GPS (${lat}, ${lng})`,
+              lat,
+              lng,
+            }),
+          });
+          const out = await res.json();
+          alert(out.message || 'Live GPS sent.');
+          loadOverview();
+        },
+        () => {
+          alert('Location permission denied or unavailable.');
+        }
+      );
     }
 
     async function acceptLoad(loadCode) {
