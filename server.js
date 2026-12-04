@@ -9,7 +9,7 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@truckgo.com';
 const ADMIN_PASSCODE = process.env.ADMIN_PASSCODE || 'TruckGoAdmin2026';
 
 const NON_REFUNDABLE_POLICY =
-  'All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.';
+  'One-time pre-launch subscription only. All subscription fees are non-refundable once activated. After launch (LIVE), new subscriptions close; active offers run for 3 months post-launch, then normal system applies.';
 
 const TRUCK_SIZES = [
   '53 ft Dry Van',
@@ -21,45 +21,78 @@ const TRUCK_SIZES = [
 
 const ROLE_CONFIG = {
   SHIPPER: {
-    offerSummary: `Refer another Shipper or Broker and get 0% commission on 3 loads. ${NON_REFUNDABLE_POLICY}`,
-    subscriptionFee: 49,
-    commissionPercent: 10,
+    subscriptionFee: 99,
+    baseCommissionPercent: 10,
+    promoCommissionPercent: 7,
     carrierFeeUnder200Km: 0,
     carrierFeeOver200Km: 0,
-    requiredDocs: ['Business Registration / EIN', 'Facility Pickup Contact'],
   },
   BROKER: {
-    offerSummary: `Refer another Shipper or Broker and get 0% commission on 3 loads. ${NON_REFUNDABLE_POLICY}`,
     subscriptionFee: 79,
-    commissionPercent: 10,
+    baseCommissionPercent: 5,
+    promoCommissionPercent: 3,
     carrierFeeUnder200Km: 0,
     carrierFeeOver200Km: 0,
-    requiredDocs: ['FMCSA / MC Authority Info', 'Surety Bond / Dispatch Details'],
   },
   TRUCK_OWNER: {
-    offerSummary: `Fee-free load benefit applies once your subscription is active. ${NON_REFUNDABLE_POLICY}`,
-    subscriptionFee: 39,
-    commissionPercent: 0,
+    subscriptionFee: 49,
+    baseCommissionPercent: 10,
+    promoCommissionPercent: 7,
     carrierFeeUnder200Km: 2,
     carrierFeeOver200Km: 5,
-    requiredDocs: ['DOT / Fleet Registration', 'Commercial Insurance Proof'],
+    freeMonthsAfterSub: 3,
   },
   DRIVER: {
-    offerSummary: `Your driver portal offer is shown here. ${NON_REFUNDABLE_POLICY}`,
     subscriptionFee: 0,
-    commissionPercent: 0,
+    baseCommissionPercent: 10,
+    promoCommissionPercent: 7,
     carrierFeeUnder200Km: 2,
     carrierFeeOver200Km: 5,
-    requiredDocs: ['CDL License', 'Assigned Truck / Fleet Link'],
+    leaderboard: { first: 5000, second: 3000, third: 2000, totalPool: 10000 },
   },
 };
 
+function isPostLaunchPromoActive(state) {
+  if (!state.isLaunched || !state.launchedAt) return false;
+  const threeMonthsMs = 90 * 24 * 60 * 60 * 1000;
+  return Date.now() - Number(state.launchedAt) <= threeMonthsMs;
+}
+
+function getRoleOffer(role, state) {
+  const postLaunchPromo = isPostLaunchPromoActive(state);
+  const promoEnded = state.isLaunched && !postLaunchPromo;
+
+  if (promoEnded) {
+    return '3-month post-launch promotional window ended — Normal System is now active with no offers.';
+  }
+
+  const timingNote = state.isLaunched
+    ? 'Active for 3 months after launch (LIVE); new pre-launch subscriptions are now closed.'
+    : 'Pre-launch subscription & registrations required before launch; runs for 3 months after launch (LIVE).';
+
+  if (role === 'SHIPPER') {
+    return `Shipper Offer ($99 one-time pre-launch sub): Commission reduced from 10% to 7% (3% off), plus 0% commission on 3 loads when you add/refer another Shipper or Broker. ${timingNote} All subscription fees are non-refundable once activated.`;
+  }
+  if (role === 'BROKER') {
+    return `Broker Offer ($79 one-time pre-launch sub): Commission reduced from 5% to 3% (2% off), plus 0% commission on 3 loads when you add/refer another Shipper or Broker. ${timingNote} All subscription fees are non-refundable once activated.`;
+  }
+  if (role === 'TRUCK_OWNER') {
+    return `Truck Owner Offer ($49 one-time pre-launch sub): Subscription gives your trucks $0 load fee for 3 months. ${timingNote} All subscription fees are non-refundable once activated.`;
+  }
+  return `Driver Offer ($10,000 Leaderboard): Registrations must be completed BEFORE launch. Top 3 winners: 1st = $5,000, 2nd = $3,000, 3rd = $2,000. ${timingNote} Non-refundable subscription rules apply where relevant.`;
+}
+
 const state = {
   isLaunched: false,
+  launchedAt: null,
   market: {
     maxAdvanceDays: 30,
     carrierFeeUnder200Km: 2,
     carrierFeeOver200Km: 5,
+    driverLeaderboard: { first: 5000, second: 3000, third: 2000, totalPool: 10000 },
+    truckOwnerFreeMonths: 3,
+    promoMonthsAfterLaunch: 3,
+    oneTimePreLaunchOnly: true,
     nonRefundablePolicy: NON_REFUNDABLE_POLICY,
   },
   users: [],
@@ -84,9 +117,9 @@ const state = {
       kilometers: 1427,
       fuelPricePerGal: 3.62,
       freightRateAmount: 2800,
-      commissionPercent: 10,
-      commissionAmount: 280,
-      totalRateAmount: 3080,
+      commissionPercent: 7,
+      commissionAmount: 196,
+      totalRateAmount: 2996,
       carrierPlatformFee: 0,
       carrierNetPayout: 2800,
       status: 'ACTIVE',
@@ -116,9 +149,9 @@ const state = {
       kilometers: 943,
       fuelPricePerGal: 3.58,
       freightRateAmount: 1950,
-      commissionPercent: 10,
-      commissionAmount: 195,
-      totalRateAmount: 2145,
+      commissionPercent: 3,
+      commissionAmount: 58.5,
+      totalRateAmount: 2008.5,
       carrierPlatformFee: 0,
       carrierNetPayout: 1950,
       status: 'NEW',
@@ -131,8 +164,8 @@ const state = {
   notifications: [
     {
       id: 1,
-      title: 'Launch Mode Active',
-      detail: `Platform is in Launch Mode. ${NON_REFUNDABLE_POLICY}`,
+      title: 'Pre-Launch Mode Active',
+      detail: NON_REFUNDABLE_POLICY,
       time: new Date().toLocaleTimeString(),
       playSound: false,
     },
@@ -159,6 +192,29 @@ function estimateRouteMetrics(origin, destination) {
   return { miles, kilometers };
 }
 
+function isTruckOwnerFeeFree(ownerUser) {
+  if (!ownerUser || ownerUser.role !== 'TRUCK_OWNER' || !ownerUser.subscriptionActive) {
+    return false;
+  }
+  if (!ownerUser.freeMonthsExpiresAt) return true;
+  return Date.now() <= Number(ownerUser.freeMonthsExpiresAt);
+}
+
+function getEffectiveCommissionPercent(role, posterUser) {
+  const cfg = ROLE_CONFIG[role] || ROLE_CONFIG.SHIPPER;
+  const offersActive = !state.isLaunched || isPostLaunchPromoActive(state);
+
+  if (offersActive && posterUser && posterUser.subscriptionActive && posterUser.zeroCommissionLoadsRemaining > 0) {
+    return 0;
+  }
+
+  if (offersActive && posterUser && posterUser.subscriptionActive) {
+    return cfg.promoCommissionPercent;
+  }
+
+  return cfg.baseCommissionPercent;
+}
+
 function computeLoadQuote({
   origin,
   destination,
@@ -170,6 +226,7 @@ function computeLoadQuote({
   loadMode,
   role,
   posterUser,
+  carrierUser,
 }) {
   const { miles, kilometers } = estimateRouteMetrics(origin, destination);
   const lbs = Math.max(1, Number(weightLbs || 30000));
@@ -177,17 +234,13 @@ function computeLoadQuote({
   const modeMultiplier = loadMode === 'Expedited' ? 1.15 : loadMode === 'Return' ? 0.92 : 1.0;
   const freightRateAmount = Number((miles * baseRatePerMile * modeMultiplier).toFixed(2));
 
-  let commissionPercent = (ROLE_CONFIG[role] && ROLE_CONFIG[role].commissionPercent) ?? 10;
-  if (posterUser && posterUser.zeroCommissionLoadsRemaining > 0) {
-    commissionPercent = 0;
-  }
-
+  const commissionPercent = getEffectiveCommissionPercent(role, posterUser);
   const commissionAmount = Number(((freightRateAmount * commissionPercent) / 100).toFixed(2));
   const totalRateAmount = Number((freightRateAmount + commissionAmount).toFixed(2));
 
-  let carrierPlatformFee = 0;
-  if (!posterUser || !posterUser.subscriptionActive) {
-    carrierPlatformFee = kilometers < 200 ? 2 : 5;
+  let carrierPlatformFee = kilometers < 200 ? 2 : 5;
+  if (isTruckOwnerFeeFree(carrierUser)) {
+    carrierPlatformFee = 0;
   }
   const carrierNetPayout = Number(Math.max(0, freightRateAmount - carrierPlatformFee).toFixed(2));
 
@@ -210,6 +263,26 @@ function computeLoadQuote({
     carrierPlatformFee,
     carrierNetPayout,
   };
+}
+
+function getDriverLeaderboard() {
+  const drivers = state.users
+    .filter((u) => u.role === 'DRIVER')
+    .map((d) => ({
+      name: d.name,
+      email: d.email,
+      registrationsCount: Number(d.registrationsCount || 0),
+    }))
+    .sort((a, b) => b.registrationsCount - a.registrationsCount);
+
+  const prizes = [5000, 3000, 2000];
+  return drivers.map((d, idx) => ({
+    rank: idx + 1,
+    name: d.name,
+    email: d.email,
+    registrationsCount: d.registrationsCount,
+    prizeAmount: idx < 3 ? prizes[idx] : 0,
+  }));
 }
 
 function parseJsonBody(req) {
@@ -265,9 +338,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/overview') {
       return sendJson(res, 200, {
         isLaunched: state.isLaunched,
+        launchedAt: state.launchedAt,
+        promoActive: isPostLaunchPromoActive(state),
         market: state.market,
         truckSizes: TRUCK_SIZES,
         quotas: ROLE_CONFIG,
+        driverLeaderboard: getDriverLeaderboard(),
         loads: state.loads,
         trucks: state.trucks,
         notifications: state.notifications,
@@ -277,9 +353,11 @@ const server = http.createServer(async (req, res) => {
           companyName: u.companyName,
           role: u.role,
           referralCode: u.referralCode,
+          subscriptionFee: u.subscriptionFee,
           subscriptionActive: u.subscriptionActive,
-          zeroCommissionLoadsRemaining: u.zeroCommissionLoadsRemaining,
-          driverBonusEarned: u.driverBonusEarned,
+          freeMonthsRemaining: u.freeMonthsRemaining || 0,
+          zeroCommissionLoadsRemaining: u.zeroCommissionLoadsRemaining || 0,
+          registrationsCount: u.registrationsCount || 0,
         })),
       });
     }
@@ -290,7 +368,10 @@ const server = http.createServer(async (req, res) => {
       const posterUser = state.users.find(
         (u) => u.email && body.postedByEmail && u.email.toLowerCase() === String(body.postedByEmail).toLowerCase()
       );
-      const quote = computeLoadQuote({ ...body, role, posterUser });
+      const carrierUser = state.users.find(
+        (u) => u.email && body.carrierEmail && u.email.toLowerCase() === String(body.carrierEmail).toLowerCase()
+      );
+      const quote = computeLoadQuote({ ...body, role, posterUser, carrierUser });
       return sendJson(res, 200, { quote });
     }
 
@@ -302,6 +383,7 @@ const server = http.createServer(async (req, res) => {
       if (body.mode === 'LOGIN') {
         const existing = state.users.find((u) => u.email === email);
         if (!existing) return sendJson(res, 404, { error: 'Account not found. Please sign up first.' });
+        existing.offerSummary = getRoleOffer(existing.role, state);
         return sendJson(res, 200, {
           message: `Signed in as ${existing.name} (${existing.role}). ${NON_REFUNDABLE_POLICY}`,
           user: existing,
@@ -313,17 +395,26 @@ const server = http.createServer(async (req, res) => {
       const refCodeInput = String(body.refCode || '').trim().toUpperCase();
       let zeroCommissionLoadsRemaining = 0;
 
-      if (refCodeInput && (role === 'SHIPPER' || role === 'BROKER')) {
-        const referrer = state.users.find(
-          (u) => u.referralCode === refCodeInput && (u.role === 'SHIPPER' || u.role === 'BROKER')
-        );
+      if (!state.isLaunched && refCodeInput) {
+        const referrer = state.users.find((u) => u.referralCode === refCodeInput);
         if (referrer) {
-          zeroCommissionLoadsRemaining = 3;
-          referrer.zeroCommissionLoadsRemaining = (referrer.zeroCommissionLoadsRemaining || 0) + 3;
-          addNotification(
-            'Shipper/Broker Referral Applied',
-            `${email} joined via ${referrer.email} — 0% commission unlocked for 3 loads.`
-          );
+          if (referrer.role === 'DRIVER') {
+            referrer.registrationsCount = Number(referrer.registrationsCount || 0) + 1;
+            addNotification(
+              'Driver Pre-Launch Registration Counted',
+              `${referrer.name} (${referrer.email}) registered ${email} before launch (Total: ${referrer.registrationsCount}).`
+            );
+          } else if (
+            (referrer.role === 'SHIPPER' || referrer.role === 'BROKER') &&
+            (role === 'SHIPPER' || role === 'BROKER')
+          ) {
+            zeroCommissionLoadsRemaining = 3;
+            referrer.zeroCommissionLoadsRemaining = (referrer.zeroCommissionLoadsRemaining || 0) + 3;
+            addNotification(
+              'Shipper/Broker Referral Applied',
+              `${email} joined via ${referrer.email} — 0% commission unlocked for 3 loads.`
+            );
+          }
         }
       }
 
@@ -334,14 +425,13 @@ const server = http.createServer(async (req, res) => {
         role,
         verificationStatus: 'VERIFIED',
         referralCode: `TG-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
-        subscriptionFee: cfg.subscriptionFee,
+        subscriptionFee: state.isLaunched ? 0 : cfg.subscriptionFee,
         subscriptionActive: false,
-        commissionPercent: cfg.commissionPercent,
-        carrierFeeUnder200Km: cfg.carrierFeeUnder200Km,
-        carrierFeeOver200Km: cfg.carrierFeeOver200Km,
+        freeMonthsRemaining: 0,
+        freeMonthsExpiresAt: null,
         zeroCommissionLoadsRemaining,
-        driverBonusEarned: 0,
-        offerSummary: cfg.offerSummary,
+        registrationsCount: 0,
+        offerSummary: getRoleOffer(role, state),
         docs: String(body.docs || '').trim(),
       };
 
@@ -350,21 +440,59 @@ const server = http.createServer(async (req, res) => {
       else state.users.push(newUser);
 
       return sendJson(res, 200, {
-        message: `Account ready for ${newUser.name} (${newUser.role}). ${NON_REFUNDABLE_POLICY}`,
+        message: `Account ready for ${newUser.name} (${newUser.role}) — Pre-launch fee: $${newUser.subscriptionFee}. ${NON_REFUNDABLE_POLICY}`,
         user: newUser,
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/driver/log-registration') {
+      const body = await parseJsonBody(req);
+      if (state.isLaunched) {
+        return sendJson(res, 400, {
+          error: 'Pre-launch registration competition closed once the platform launched (LIVE).',
+        });
+      }
+      const driverEmail = String(body.driverEmail || '').trim().toLowerCase();
+      const driver = state.users.find((u) => u.email === driverEmail && u.role === 'DRIVER');
+      if (!driver) return sendJson(res, 404, { error: 'Driver account not found.' });
+
+      driver.registrationsCount = Number(driver.registrationsCount || 0) + 1;
+      addNotification(
+        'Driver Registration Logged',
+        `${driver.name} now has ${driver.registrationsCount} pre-launch registration(s).`
+      );
+      return sendJson(res, 200, {
+        message: `Pre-launch registration counted for ${driver.name} (Total: ${driver.registrationsCount}).`,
+        user: driver,
+        leaderboard: getDriverLeaderboard(),
       });
     }
 
     if (req.method === 'POST' && pathname === '/api/billing/attach-card') {
       const body = await parseJsonBody(req);
+      if (state.isLaunched) {
+        return sendJson(res, 400, {
+          error: 'One-time pre-launch subscriptions are only available before launch. Normal system is active.',
+        });
+      }
       const email = String(body.email || '').trim().toLowerCase();
       const user = state.users.find((u) => u.email === email);
       if (!user) return sendJson(res, 404, { error: 'User account not found.' });
 
+      const feeAmount = ROLE_CONFIG[user.role] ? ROLE_CONFIG[user.role].subscriptionFee : 0;
       user.cardLast4 = String(body.cardNumber || '').replace(/\D/g, '').slice(-4) || '4242';
+      user.subscriptionFee = feeAmount;
       user.subscriptionActive = true;
+      if (user.role === 'TRUCK_OWNER') {
+        user.freeMonthsRemaining = 3;
+        user.freeMonthsExpiresAt = Date.now() + 90 * 24 * 60 * 60 * 1000;
+      }
+
       return sendJson(res, 200, {
-        message: `Card ending in ${user.cardLast4} attached & subscription activated. ${NON_REFUNDABLE_POLICY}`,
+        message:
+          user.role === 'TRUCK_OWNER'
+            ? `One-time pre-launch subscription ($${feeAmount}) activated (card ending ${user.cardLast4}) — $0 load fee for 3 months. ${NON_REFUNDABLE_POLICY}`
+            : `One-time pre-launch subscription ($${feeAmount}) activated (card ending ${user.cardLast4}). ${NON_REFUNDABLE_POLICY}`,
         user,
       });
     }
@@ -385,7 +513,8 @@ const server = http.createServer(async (req, res) => {
         posterUser,
       });
 
-      if (posterUser && posterUser.zeroCommissionLoadsRemaining > 0 && quote.commissionPercent === 0) {
+      const offersActive = !state.isLaunched || isPostLaunchPromoActive(state);
+      if (offersActive && posterUser && posterUser.subscriptionActive && posterUser.zeroCommissionLoadsRemaining > 0 && quote.commissionPercent === 0) {
         posterUser.zeroCommissionLoadsRemaining -= 1;
       }
 
@@ -446,11 +575,18 @@ const server = http.createServer(async (req, res) => {
       const load = state.loads.find((l) => l.loadCode === code);
       if (!load) return sendJson(res, 404, { error: 'Load not found.' });
 
+      const carrierEmail = String(body.acceptedByEmail || '').trim().toLowerCase();
+      const carrierUser = state.users.find((u) => u.email === carrierEmail);
+      const feeFree = isTruckOwnerFeeFree(carrierUser);
+
       load.status = 'ACTIVE';
       load.acceptedByCompany = String(body.acceptedByCompany || 'Carrier Fleet').trim();
+      load.acceptedByEmail = carrierEmail;
       load.acceptedTruckUnit = String(body.truckUnit || 'TG-1023').trim();
       load.acceptedDriverName = String(body.driverName || 'Assigned Driver').trim();
       load.acceptedDriverPhone = String(body.driverPhone || 'On File').trim();
+      load.carrierPlatformFee = feeFree ? 0 : load.carrierPlatformFee;
+      load.carrierNetPayout = Number(Math.max(0, load.freightRateAmount - load.carrierPlatformFee).toFixed(2));
 
       addNotification(
         `Load Accepted (${load.loadCode})`,
@@ -489,16 +625,26 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && pathname === '/api/trucks') {
       const body = await parseJsonBody(req);
+      const ownerEmail = String(body.ownerEmail || '').trim().toLowerCase();
+      const ownerUser = state.users.find((u) => u.email === ownerEmail);
+      const feeFreeEligible = isTruckOwnerFeeFree(ownerUser);
+
       const truck = {
         ownerCompany: String(body.ownerCompany).trim(),
-        ownerEmail: String(body.ownerEmail).trim().toLowerCase(),
+        ownerEmail,
         truckUnit: String(body.truckUnit).trim(),
         equipmentType: String(body.equipmentType || '53 ft Dry Van').trim(),
         driverName: String(body.driverName).trim(),
         currentCity: String(body.currentCity || '').trim(),
+        feeFree3Months: feeFreeEligible,
       };
       state.trucks.push(truck);
-      return sendJson(res, 200, { message: `Truck ${truck.truckUnit} added.`, truck });
+      return sendJson(res, 200, {
+        message: feeFreeEligible
+          ? `Truck ${truck.truckUnit} added with $0 load fee for 3 months (subscribed Truck Owner).`
+          : `Truck ${truck.truckUnit} added.`,
+        truck,
+      });
     }
 
     if (req.method === 'POST' && pathname === '/api/messages') {
@@ -539,12 +685,20 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 401, { error: 'Unauthorized.' });
       }
       state.isLaunched = Boolean(body.isLaunched);
+      state.launchedAt = state.isLaunched ? Date.now() : null;
+      state.users.forEach((u) => {
+        u.offerSummary = getRoleOffer(u.role, state);
+      });
       addNotification(
         'Launch Status Changed',
-        `Platform is now ${state.isLaunched ? 'LIVE' : 'in Launch Mode / HOLD'}.`
+        state.isLaunched
+          ? 'Platform is now LIVE — new subscriptions & pre-launch driver registrations closed; 3-month offer window active.'
+          : `Platform returned to Pre-Launch / HOLD. ${NON_REFUNDABLE_POLICY}`
       );
       return sendJson(res, 200, {
-        message: `Platform status set to ${state.isLaunched ? 'LIVE' : 'HOLD'}.`,
+        message: state.isLaunched
+          ? 'Platform status set to LIVE (New subscriptions closed; 3-month offer window active).'
+          : 'Platform status set to Pre-Launch / HOLD.',
         isLaunched: state.isLaunched,
       });
     }
