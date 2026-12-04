@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TruckGo — Receipts, Statements & Invoices</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px;
+      font-family: Arial, sans-serif;
+      background: #070e1d;
+      color: #0f172a;
+    }
+    .toolbar {
+      max-width: 780px;
+      margin: 0 auto 14px auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: #0e182d;
+      border: 1px solid #23365e;
+      border-radius: 12px;
+      padding: 10px 14px;
+      color: #f8fafc;
+    }
+    .doc-btn {
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: none;
+      background: #13213d;
+      color: #f8fafc;
+      font-weight: bold;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .doc-btn.active { background: #f97316; color: #ffffff; }
+    .print-btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: none;
+      background: #0b4fd6;
+      color: #ffffff;
+      font-weight: bold;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .sheet {
+      max-width: 780px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    .hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 3px solid #062266;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand-left { display: flex; align-items: center; gap: 12px; }
+    .wm { font-size: 26px; font-weight: 800; font-style: italic; color: #062266; line-height: 1; }
+    .wm span { color: #f97316; }
+    .sub { font-size: 11px; color: #475569; margin-top: 3px; }
+    .doc-title-box {
+      background: #062266;
+      color: #ffffff;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 0.4px;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+    @media (max-width: 640px) { .grid-2 { grid-template-columns: 1fr; } }
+    .info-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 9px 10px; text-align: left; }
+    th { background: #062266; color: #ffffff; }
+    .total-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #062266;
+      color: #ffffff;
+      border-radius: 10px;
+      overflow: hidden;
+      margin-top: 14px;
+      font-weight: 800;
+    }
+    .total-bar .lbl { padding: 12px 16px; font-size: 15px; }
+    .total-bar .amt { background: #f97316; padding: 12px 20px; font-size: 18px; }
+    .footer-note {
+      margin-top: 16px;
+      padding-top: 10px;
+      border-top: 1px dashed #cbd5e1;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #475569;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .toolbar { display: none; }
+      .sheet { box-shadow: none; border-radius: 0; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" class="doc-btn active" data-d="FREIGHT" onclick="setDocType('FREIGHT')">Freight Receipt</button>
+      <button type="button" class="doc-btn" data-d="STATEMENT" onclick="setDocType('STATEMENT')">Monthly Statement</button>
+      <button type="button" class="doc-btn" data-d="PAYMENT" onclick="setDocType('PAYMENT')">Payment Receipt</button>
+      <button type="button" class="doc-btn" data-d="INVOICE" onclick="setDocType('INVOICE')">Business Invoice</button>
+    </div>
+    <button type="button" class="print-btn" onclick="window.print()">🖨 Print Document</button>
+  </div>
+
+  <div class="sheet" id="docSheet">Loading document...</div>
+
+  <script>
+    let docType = 'FREIGHT';
+    let allLoads = [];
+    let selectedLoad = null;
+
+    function getParam(name) {
+      return new URLSearchParams(window.location.search).get(name);
+    }
+
+    function getCargo(l) {
+      return l.cargoItem || l.cargoType || l.commodity || 'General Freight';
+    }
+
+    function getPickupDateTime(l) {
+      return `${l.pickupDate || 'Date N/A'}${l.pickupTime ? ' at ' + l.pickupTime : ''}`;
+    }
+
+    function setDocType(t) {
+      docType = t;
+      document.querySelectorAll('.doc-btn').forEach(b => b.classList.toggle('active', b.dataset.d === t));
+      renderDoc();
+    }
+
+    async function init() {
+      const res = await fetch('/api/overview');
+      const data = await res.json();
+      allLoads = data.loads || [];
+
+      const codeParam = getParam('code');
+      const docParam = getParam('doc');
+      if (docParam && ['FREIGHT', 'STATEMENT', 'PAYMENT', 'INVOICE'].includes(docParam.toUpperCase())) {
+        docType = docParam.toUpperCase();
+        document.querySelectorAll('.doc-btn').forEach(b => b.classList.toggle('active', b.dataset.d === docType));
+      }
+
+      selectedLoad = (codeParam && allLoads.find(x => x.loadCode === codeParam)) || allLoads[0] || {
+        loadCode: 'TG-784562',
+        companyName: 'ABC Shipping Co.',
+        cargoItem: 'Meat / Rice',
+        origin: 'Dallas, TX',
+        destination: 'Atlanta, GA',
+        pickupDate: '2026-12-05',
+        pickupTime: '08:00',
+        miles: 887,
+        equipmentType: '53 ft Dry Van',
+        freightRateAmount: 2800,
+        commissionPercent: 10,
+        commissionAmount: 280,
+        totalRateAmount: 3080,
+        carrierNetPayout: 2795,
+        status: 'ACTIVE',
+        acceptedTruckUnit: 'TG-1023',
+        acceptedDriverName: 'Assigned Driver',
+      };
+
+      renderDoc();
+    }
+
+    function logoSvg() {
+      return `
+        <svg width="46" height="46" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="recBlue" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#0e58e8"/>
+              <stop offset="100%" stop-color="#062266"/>
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#recBlue)"/>
+          <path d="M12 31C19 20 35 16 47 21" stroke="#f97316" stroke-width="3.5" stroke-linecap="round"/>
+          <path d="M51 9C47.1 9 44 12.1 44 16C44 21.2 51 28 51 28C51 28 58 21.2 58 16C58 12.1 54.9 9 51 9ZM51 18.5C49.6 18.5 48.5 17.4 48.5 16C48.5 14.6 49.6 13.5 51 13.5C52.4 13.5 53.5 14.6 53.5 16C53.5 17.4 52.4 18.5 51 18.5Z" fill="#f97316"/>
+          <path d="M11 39L35 28V42H11V39Z" fill="#ffffff"/>
+          <path d="M36 31H44L49 36V43H36V31Z" fill="#f8fafc"/>
+          <circle cx="24" cy="44" r="4.5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+          <circle cx="33" cy="44" r="4.5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+          <circle cx="44" cy="44" r="4.5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+        </svg>
+      `;
+    }
+
+    function renderDoc() {
+      const l = selectedLoad;
+      const nowStr = new Date().toLocaleString();
+      const titleMap = {
+        FREIGHT: 'FREIGHT RECEIPT',
+        STATEMENT: 'MONTHLY STATEMENT',
+        PAYMENT: 'PAYMENT RECEIPT',
+        INVOICE: 'BUSINESS INVOICE',
+      };
+
+      const headerHtml = `
+        <div class="hdr">
+          <div class="brand-left">
+            ${logoSvg()}
+            <div>
+              <div class="wm">Truck<span>Go</span></div>
+              <div class="sub">Smarter Logistics. Stronger Connections.</div>
+            </div>
+          </div>
+          <div class="doc-title-box">${titleMap[docType]}</div>
+        </div>
+      `;
+
+      if (docType === 'STATEMENT') {
+        const rows = allLoads.length ? allLoads : [l];
+        const totalFreight = rows.reduce((s, x) => s + Number(x.freightRateAmount || 0), 0);
+        const totalComm = rows.reduce((s, x) => s + Number(x.commissionAmount || 0), 0);
+        const totalNet = rows.reduce((s, x) => s + Number(x.carrierNetPayout || x.totalRateAmount || 0), 0);
+
+        document.getElementById('docSheet').innerHTML = `
+          ${headerHtml}
+          <div class="info-box" style="margin-bottom:12px;">
+            <b>Generated On:</b> ${nowStr} • <b>Total Records:</b> ${rows.length}
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Load Code</th>
+                <th>Cargo Item</th>
+                <th>Pickup Date &amp; Time</th>
+                <th>Route (Pickup → Delivery)</th>
+                <th>Freight</th>
+                <th>Commission</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(x => `
+                <tr>
+                  <td><b>${x.loadCode}</b></td>
+                  <td>${getCargo(x)}</td>
+                  <td>${getPickupDateTime(x)}</td>
+                  <td>${x.origin} → ${x.destination}</td>
+                  <td>$${Number(x.freightRateAmount || 0).toFixed(2)}</td>
+                  <td>$${Number(x.commissionAmount || 0).toFixed(2)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div class="info-box">
+            <b>Freight Subtotal:</b> $${totalFreight.toFixed(2)} • <b>Platform Commission:</b> $${totalComm.toFixed(2)}
+          </div>
+          <div class="total-bar">
+            <div class="lbl">STATEMENT SUMMARY TOTAL</div>
+            <div class="amt">$${totalNet.toFixed(2)}</div>
+          </div>
+          <div class="footer-note">
+            <span>Drive More. Earn More.</span>
+            <span>Printed: ${nowStr}</span>
+          </div>
+        `;
+        return;
+      }
+
+      const freight = Number(l.freightRateAmount || 0);
+      const comm = Number(l.commissionAmount || 0);
+      const grandTotal = docType === 'PAYMENT' ? Number(l.carrierNetPayout || freight) : Number(l.totalRateAmount || freight + comm);
+
+      document.getElementById('docSheet').innerHTML = `
+        ${headerHtml}
+        <div class="grid-2">
+          <div class="info-box">
+            <div><b>Document / Load ID:</b> ${l.loadCode}</div>
+            <div><b>Generated Date &amp; Time:</b> ${nowStr}</div>
+            <div><b>Cargo Item (What is the Load):</b> <b>${getCargo(l)}</b></div>
+            <div><b>Pickup Date &amp; Time:</b> <b>${getPickupDateTime(l)}</b></div>
+          </div>
+          <div class="info-box">
+            <div><b>Company:</b> ${l.companyName || 'Freight Partner'}</div>
+            <div><b>Pickup:</b> ${l.origin}</div>
+            <div><b>Delivery:</b> ${l.destination} (${l.miles || 0} mi)</div>
+            <div><b>Truck Size:</b> ${l.equipmentType || 'Standard'}</div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Description</th>
+              <th>Cargo / Pickup Details</th>
+              <th>Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Freight Transportation Rate</b></td>
+              <td>${getCargo(l)} • ${getPickupDateTime(l)}</td>
+              <td><b>$${freight.toFixed(2)}</b></td>
+            </tr>
+            <tr>
+              <td><b>Platform Commission (${l.commissionPercent || 10}%)</b></td>
+              <td>Separate platform fee line</td>
+              <td><b>$${comm.toFixed(2)}</b></td>
+            </tr>
+          </tbody>
+        </table>
+
+        ${l.acceptedDriverName ? `<div class="info-box"><b>Assigned Truck &amp; Driver:</b> Truck ${l.acceptedTruckUnit || 'N/A'} • Driver ${l.acceptedDriverName}</div>` : ''}
+
+        <div class="total-bar">
+          <div class="lbl">${docType === 'PAYMENT' ? 'NET PAYOUT AMOUNT' : 'TOTAL AMOUNT'}</div>
+          <div class="amt">$${grandTotal.toFixed(2)}</div>
+        </div>
+
+        <div class="footer-note">
+          <span>Thank you for using TruckGo!</span>
+          <span>Status: ${l.status || 'RECORDED'} • ${nowStr}</span>
+        </div>
+      `;
+    }
+
+    init();
+  </script>
+</body>
+</html>
