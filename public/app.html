@@ -195,8 +195,8 @@
       <a href="/index.html" class="top-link">Desktop Web</a>
     </div>
 
-    <div class="offer-strip">
-      <b>Driver Offer:</b> Your driver portal offer is shown here. All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.
+    <div id="mobOfferBox" class="offer-strip">
+      <b>Driver Offer ($10,000 Leaderboard):</b> Registrations must be completed before launch. Top 3: <b>1st = $5,000</b>, <b>2nd = $3,000</b>, <b>3rd = $2,000</b>. Runs for 3 months after launch (LIVE); then normal system applies.
     </div>
 
     <div id="tabHome">
@@ -303,7 +303,7 @@
           <span>Agree to accept load &amp; share Truck + Driver info</span>
         </label>
         <div style="font-size:11px;color:#fdba74;margin-top:8px;">
-          All subscription fees are non-refundable once activated. You may cancel future renewals at any time before the next billing cycle.
+          Pre-launch subscriptions: Shipper $99, Broker $79, Truck Owner $49 (one-time, non-refundable). Driver registrations for the $10,000 leaderboard (1st: $5,000, 2nd: $3,000, 3rd: $2,000) happen before launch; offers run for 3 months post-launch, then normal system applies.
         </div>
       </div>
     </div>
@@ -343,6 +343,13 @@
       const data = await res.json();
       allLoads = data.loads || [];
       const sizes = data.truckSizes || [];
+
+      const offerBox = document.getElementById('mobOfferBox');
+      if (data.isLaunched && !data.promoActive) {
+        offerBox.innerHTML = '<b>Normal System Active:</b> 3-month post-launch promotional window ended — normal system active.';
+      } else {
+        offerBox.innerHTML = '<b>Driver Offer ($10,000 Leaderboard):</b> Registrations must be completed before launch. Top 3: <b>1st = $5,000</b>, <b>2nd = $3,000</b>, <b>3rd = $2,000</b>. Runs for 3 months after launch (LIVE); then normal system applies.';
+      }
 
       const sel = document.getElementById('mEquip');
       if (!sel.innerHTML && sizes.length) {
