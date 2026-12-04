@@ -5,6 +5,11 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
 const { applySecurityShield } = require('./security');
+const {
+  createEscrowHold,
+  resolveLiveRouteDistance,
+  formatGpsPing,
+} = require('./integrations');
 
 const app = express();
 applySecurityShield(app);
@@ -236,12 +241,17 @@ function validatePickupWithinMonth(pickupDateStr) {
   return pickupDateStr;
 }
 
-function calculateCompleteQuote({ origin, destination, weightLbs, equipmentType, loadMode, role }) {
+async function calculateCompleteQuoteAsync({ origin, destination, weightLbs, equipmentType, loadMode, role }) {
   if (!origin || !destination) {
     throw new Error('Pickup location and drop location are required.');
   }
 
-  const { miles, kilometers } = estimateAutoDistance(origin, destination);
+  const { miles, kilometers, source } = await resolveLiveRouteDistance({
+    origin,
+    destination,
+    fallbackCalculator: estimateAutoDistance,
+  });
+
   const weight = Number(weightLbs);
   const weightFactor = getWeightMultiplier(weight);
 
@@ -258,7 +268,6 @@ function calculateCompleteQuote({ origin, destination, weightLbs, equipmentType,
   const tollAmount = Number((miles * 0.03 + CONFIG.MARKET.defaultTolls).toFixed(2));
   const linehaulAmount = Number((miles * CONFIG.MARKET.baseRatePerMile * equipFactor * weightFactor * modeFactor).toFixed(2));
   const fuelAmount = Number((miles * liveFuelPerMile * equipFactor).toFixed(2));
-
   const freightRateAmount = Number((linehaulAmount + fuelAmount + tollAmount).toFixed(2));
 
   const posterRole = role === 'BROKER' ? 'BROKER' : 'SHIPPER';
@@ -278,6 +287,7 @@ function calculateCompleteQuote({ origin, destination, weightLbs, equipmentType,
     destination: destination.trim(),
     miles,
     kilometers,
+    distanceSource: source,
     weightLbs: weight,
     equipmentType: truckSpec,
     loadMode: mode,
@@ -731,7 +741,7 @@ app.post('/api/billing/attach-card', async (req, res) => {
 app.post('/api/auto-rate', async (req, res) => {
   try {
     await syncPlatformSettings();
-    const calc = calculateCompleteQuote(req.body);
+    const calc = await calculateCompleteQuoteAsync(req.body);
     res.json({
       quote: {
         brand: 'TruckGo',
@@ -766,7 +776,7 @@ app.post('/api/loads', async (req, res) => {
 
     const roleKey = postedByRole === 'BROKER' ? 'BROKER' : 'SHIPPER';
     const validDate = validatePickupWithinMonth(pickupDate);
-    const calc = calculateCompleteQuote({
+    const calc = await calculateCompleteQuoteAsync({
       origin,
       destination,
       weightLbs,
@@ -778,6 +788,13 @@ app.post('/api/loads', async (req, res) => {
     const cleanEmail = String(postedByEmail || '').trim().toLowerCase() || 'user@truckgo.local';
     const cleanCompany = (companyName && String(companyName).trim()) || `${calc.origin} Freight Co.`;
     const loadCode = `TG-LD-${Date.now().toString().slice(-6)}`;
+
+    const escrowHold = await createEscrowHold({
+      amountUsd: calc.totalRateAmount,
+      currency: 'usd',
+      customerEmail: cleanEmail,
+      referenceCode: loadCode,
+    });
 
     const loadObj = {
       id: store.loads.length + 1,
@@ -791,6 +808,7 @@ app.post('/api/loads', async (req, res) => {
       monthKey: validDate.slice(0, 7),
       miles: calc.miles,
       kilometers: calc.kilometers,
+      distanceSource: calc.distanceSource,
       weightLbs: calc.weightLbs,
       equipmentType: calc.equipmentType,
       loadMode: calc.loadMode,
@@ -804,7 +822,8 @@ app.post('/api/loads', async (req, res) => {
       carrierPlatformFee: calc.carrierPlatformFee,
       carrierNetPayout: calc.carrierNetPayout,
       agreedTerms: true,
-      paymentHoldStatus: 'HELD_IN_ESCROW',
+      paymentHoldStatus: escrowHold.status || 'HELD_IN_ESCROW',
+      escrowHoldId: escrowHold.holdId,
       status: 'NEW',
       acceptedByEmail: null,
       acceptedByCompany: null,
@@ -862,6 +881,7 @@ app.post('/api/loads', async (req, res) => {
       freightRateAmount: loadObj.freightRateAmount,
       commissionAmount: loadObj.commissionAmount,
       totalRateAmount: loadObj.totalRateAmount,
+      escrowHoldId: escrowHold.holdId,
     });
 
     res.status(201).json({ message: `Load ${loadObj.loadCode} posted!`, load: loadObj });
@@ -932,7 +952,7 @@ app.post('/api/loads/:loadCode/accept', async (req, res) => {
 
 app.patch('/api/loads/:loadCode/location', async (req, res) => {
   const { loadCode } = req.params;
-  const { driverRestMode, trackingCity } = req.body;
+  const { driverRestMode, trackingCity, lat, lng } = req.body;
   const restFlag = Boolean(driverRestMode);
   const nextCity = trackingCity ? String(trackingCity).trim() : null;
 
@@ -949,14 +969,20 @@ app.patch('/api/loads/:loadCode/location', async (req, res) => {
     if (nextCity) mem.trackingCity = nextCity;
   }
 
-  await addAudit(null, restFlag ? 'DRIVER_REST_LOCATION_OFF' : 'DRIVER_LOCATION_ON', 'load', loadCode, {
+  const gpsPing = formatGpsPing({
+    loadCode,
+    city: nextCity || (mem && mem.trackingCity) || 'Unknown',
+    lat,
+    lng,
     driverRestMode: restFlag,
-    trackingCity: nextCity,
   });
+
+  await addAudit(null, restFlag ? 'DRIVER_REST_LOCATION_OFF' : 'DRIVER_LOCATION_ON', 'load', loadCode, gpsPing);
 
   res.json({
     message: restFlag ? 'Driver Rest Mode ON — Location paused.' : 'Driver Location ON — Live tracking active.',
     driverRestMode: restFlag,
+    gpsPing,
   });
 });
 
