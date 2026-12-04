@@ -55,6 +55,52 @@ async function createEscrowHold({ amountUsd, currency = 'usd', customerEmail, re
   };
 }
 
+async function settleEscrowHold({ holdId, amountUsd, referenceCode }) {
+  const cleanHoldId = String(holdId || '').trim();
+  const cleanAmount = Number(amountUsd || 0);
+
+  if (process.env.STRIPE_SECRET_KEY && cleanHoldId && cleanHoldId.startsWith('pi_')) {
+    const params = new URLSearchParams();
+    if (Number.isFinite(cleanAmount) && cleanAmount > 0) {
+      params.append('amount_to_capture', String(Math.round(cleanAmount * 100)));
+    }
+
+    const resp = await fetch(
+      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(cleanHoldId)}/capture`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: params,
+      }
+    );
+
+    if (!resp.ok) {
+      const errText = await resp.text();
+      throw new Error(`Stripe capture failed: ${errText}`);
+    }
+
+    const captured = await resp.json();
+    return {
+      provider: 'stripe_live',
+      holdId: cleanHoldId,
+      referenceCode,
+      settledAmountUsd: Number((captured.amount_received / 100 || cleanAmount || 0).toFixed(2)),
+      status: 'COMMISSION_AND_FEE_CREDITED',
+    };
+  }
+
+  return {
+    provider: 'truckgo_escrow_hook',
+    holdId: cleanHoldId || `settle_${crypto.randomBytes(6).toString('hex')}`,
+    referenceCode,
+    settledAmountUsd: Number((cleanAmount || 0).toFixed(2)),
+    status: 'COMMISSION_AND_FEE_CREDITED',
+  };
+}
+
 async function resolveLiveRouteDistance({ origin, destination, fallbackCalculator }) {
   if (process.env.MAPS_API_KEY && origin && destination) {
     try {
@@ -102,6 +148,7 @@ function formatGpsPing({ loadCode, city, lat = null, lng = null, driverRestMode 
 
 module.exports = {
   createEscrowHold,
+  settleEscrowHold,
   resolveLiveRouteDistance,
   formatGpsPing,
 };
