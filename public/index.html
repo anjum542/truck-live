@@ -499,6 +499,7 @@
 
     function getCargoLabel(l) { return l.cargoItem || l.cargoType || l.commodity || 'General Freight'; }
     function getPickupDisplay(l) { return `Pickup: ${l.pickupDate || 'Date N/A'}${l.pickupTime ? ` • ${l.pickupTime}` : ''}`; }
+    function getWeightLabel(l) { return l.weightLbs ? `${Number(l.weightLbs).toLocaleString()} lbs` : 'Weight N/A'; }
 
     function switchSection(sec) {
       document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.sec === sec));
@@ -609,11 +610,13 @@
               <span class="tag">${l.loadCode}</span>
               <span class="tag tag-orange">Cargo: ${getCargoLabel(l)}</span>
               <span class="tag tag-ok">${getPickupDisplay(l)}</span>
+              <span class="tag">Truck: ${l.equipmentType || '53 ft Dry Van'}</span>
+              <span class="tag">Weight: ${getWeightLabel(l)}</span>
               ${phoneBadge}
             </div>
             <div style="font-size:16px;font-weight:bold;">${l.origin} (Pickup) → ${l.destination} (Delivery)</div>
             <div style="font-size:13px;color:var(--muted);margin-top:3px;">
-              ${l.miles} Miles (${l.kilometers} km) • ${rateDisplay} • ${l.equipmentType} • ${l.loadMode}
+              ${l.miles} Miles (${l.kilometers} km) • ${rateDisplay} • ${l.loadMode || 'Standard'}
               ${l.acceptedDriverName ? ` • Driver: <b>${l.acceptedDriverName}</b> (${l.acceptedDriverPhone || 'N/A'})` : ''}
             </div>
           </div>
@@ -638,8 +641,8 @@
         ? activeLoads.map(l => `
             <div class="load-row">
               <div>
-                <b>${l.loadCode}</b> • <span class="tag tag-orange">${getCargoLabel(l)}</span> • <span class="tag tag-ok">${getPickupDisplay(l)}</span><br/>
-                ${l.origin} → ${l.destination} • Tracking: <b>${l.driverRestMode ? 'REST MODE' : (l.trackingCity || l.origin)}</b><br/>
+                <b>${l.loadCode}</b> • <span class="tag tag-orange">${getCargoLabel(l)}</span> • <span class="tag tag-ok">${getPickupDisplay(l)}</span> • <span class="tag">${l.equipmentType || '53 ft Dry Van'}</span><br/>
+                ${l.origin} → ${l.destination} • Weight: <b>${getWeightLabel(l)}</b> • Tracking: <b>${l.driverRestMode ? 'REST MODE' : (l.trackingCity || l.origin)}</b><br/>
                 <small>Driver: <b>${l.acceptedDriverName || 'Assigned'}</b> • Phone Sent: <b>${l.acceptedDriverPhone || 'Pending Acceptance'}</b></small>
               </div>
               <div>
@@ -658,7 +661,7 @@
             return `
               <div class="load-row">
                 <div>
-                  <b>${l.loadCode}</b> • Cargo: <b>${getCargoLabel(l)}</b> • ${getPickupDisplay(l)}<br/>
+                  <b>${l.loadCode}</b> • Cargo: <b>${getCargoLabel(l)}</b> • Truck: <b>${l.equipmentType || '53 ft Dry Van'}</b> • ${getPickupDisplay(l)}<br/>
                   ${l.origin} → ${l.destination} • ${amtLabel} (${l.status})
                   ${l.acceptedDriverPhone ? ` • Driver Phone: <b>${l.acceptedDriverPhone}</b>` : ''}
                 </div>
@@ -723,8 +726,8 @@
       if (!res.ok) return;
       const q = out.quote;
       document.getElementById('quotePreviewBox').innerHTML = `
-        <div><b>Cargo Item:</b> <span style="color:#fdba74;">${cargoItem}</span> • <b>Pickup:</b> <span style="color:#6ee7b7;">${pickupDate} ${pickupTime}</span></div>
-        <div style="margin-top:4px;"><b>Route:</b> ${q.origin} (${q.originState}) → ${q.destination} (${q.destState}) • <b>${q.miles} mi</b> (${q.kilometers} km) • <b>$${q.perMileRate.toFixed(2)}/mi</b></div>
+        <div><b>Cargo Item:</b> <span style="color:#fdba74;">${cargoItem}</span> • <b>Truck:</b> <span style="color:#93c5fd;">${q.equipmentType}</span> • <b>Weight:</b> <b>${Number(q.weightLbs).toLocaleString()} lbs</b></div>
+        <div style="margin-top:4px;"><b>Pickup:</b> <span style="color:#6ee7b7;">${pickupDate} ${pickupTime}</span> • <b>Route:</b> ${q.origin} (${q.originState}) → ${q.destination} (${q.destState}) • <b>${q.miles} mi</b> (${q.kilometers} km) • <b>$${q.perMileRate.toFixed(2)}/mi</b></div>
         <div style="margin-top:4px;"><b>Load Rate:</b> $${q.freightRateAmount.toFixed(2)} + <b>Commission (${q.commissionPercent}%):</b> $${q.commissionAmount.toFixed(2)} = <b style="color:var(--ok);">Total $${q.totalRateAmount.toFixed(2)}</b></div>
       `;
     }
