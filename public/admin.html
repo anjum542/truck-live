@@ -3,104 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TruckGo — Admin & Launch Control Room</title>
+  <title>ZORVIKO — Admin & Launch Control Room</title>
   <style>
     :root {
-      --bg-main: #070e1d;
-      --bg-card: #0e182d;
-      --bg-soft: #13213d;
-      --bg-input: #172645;
-      --border: #23365e;
-      --blue-1: #0b4fd6;
-      --orange: #f97316;
-      --orange-hover: #ea580c;
-      --text: #f8fafc;
-      --muted: #9fb0cc;
-      --ok: #34d399;
+      --bg-main: #070e1d; --bg-card: #0e182d; --bg-soft: #13213d; --bg-input: #172645;
+      --border: #23365e; --blue-1: #0b4fd6; --orange: #f97316; --orange-hover: #ea580c;
+      --text: #f8fafc; --muted: #9fb0cc; --ok: #34d399;
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 18px;
-      font-family: Arial, sans-serif;
-      background: var(--bg-main);
-      color: var(--text);
-    }
+    body { margin: 0; padding: 18px; font-family: Arial, sans-serif; background: var(--bg-main); color: var(--text); }
     .wrap { max-width: 1240px; margin: 0 auto; }
-    .hdr {
-      position: relative;
-      overflow: hidden;
-      background: linear-gradient(120deg, #071633, #0b2a66);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px 20px;
-      margin-bottom: 14px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-    .adm-bg-truck {
-      position: absolute;
-      right: 14px;
-      bottom: -8px;
-      width: 300px;
-      height: 92px;
-      opacity: 0.2;
-      pointer-events: none;
-    }
-    .brand { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
-    .wm { font-size: 24px; font-weight: 800; font-style: italic; line-height: 1.1; }
-    .wm span { color: var(--orange); }
-    .adm-badge { font-style: normal; font-size: 12px; color: #fdba74; white-space: nowrap; }
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-      margin-bottom: 14px;
-    }
+    .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
     .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
     @media (max-width: 820px) { .grid-3, .grid-2 { grid-template-columns: 1fr; } }
-    input, select, button {
-      width: 100%;
-      padding: 9px 11px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      color: var(--text);
-      margin-bottom: 8px;
-    }
-    button {
-      background: var(--orange);
-      color: #ffffff;
-      border: none;
-      font-weight: bold;
-      cursor: pointer;
-    }
+    input, select, button { width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text); margin-bottom: 8px; }
+    button { background: var(--orange); color: #ffffff; border: none; font-weight: bold; cursor: pointer; }
     button:hover { background: var(--orange-hover); }
-    .btn-blue { background: var(--blue-1); }
     .btn-inline { width: auto; display: inline-block; padding: 6px 11px; font-size: 12px; margin: 0 6px 0 0; }
-    .item-box {
-      background: var(--bg-soft);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      margin-bottom: 10px;
-      font-size: 13px;
-    }
-    .tag {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: bold;
-      padding: 2px 8px;
-      border-radius: 6px;
-      background: #17356e;
-      color: #93c5fd;
-      margin-right: 5px;
-    }
+    .item-box { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 10px; font-size: 13px; }
+    .tag { display: inline-block; font-size: 11px; font-weight: bold; padding: 2px 8px; border-radius: 6px; background: #17356e; color: #93c5fd; margin-right: 5px; }
     .tag-orange { background: #4a1e07; color: #fdba74; }
     .tag-ok { background: #064e3b; color: #6ee7b7; }
     .hidden { display: none; }
@@ -108,63 +30,29 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="hdr">
-      <svg class="adm-bg-truck" viewBox="0 0 320 96" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M10 18L228 13L240 68L10 72Z" fill="#2563eb"/>
-        <path d="M240 34H282L306 54V72H240V34Z" fill="#3b82f6"/>
-        <circle cx="58" cy="74" r="12" fill="#070e1d" stroke="#93c5fd" stroke-width="3"/>
-        <circle cx="192" cy="74" r="12" fill="#070e1d" stroke="#93c5fd" stroke-width="3"/>
-        <circle cx="276" cy="74" r="12" fill="#070e1d" stroke="#93c5fd" stroke-width="3"/>
-      </svg>
-
-      <div class="brand">
-        <svg width="62" height="54" viewBox="0 0 88 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="admLong3dBg" x1="0" y1="0" x2="88" y2="72" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#1b74ff"/>
-              <stop offset="55%" stop-color="#093899"/>
-              <stop offset="100%" stop-color="#041947"/>
-            </linearGradient>
-            <linearGradient id="admLong3dTruck" x1="6" y1="24" x2="80" y2="52" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#ffffff"/>
-              <stop offset="100%" stop-color="#cbd5e1"/>
-            </linearGradient>
-          </defs>
-          <rect x="2" y="2" width="84" height="68" rx="16" fill="url(#admLong3dBg)" stroke="#e2e8f0" stroke-width="2.2"/>
-          <path d="M8 28C22 12 46 10 62 18" stroke="#f97316" stroke-width="3.6" stroke-linecap="round"/>
-          <path d="M71 6C66.8 6 63.5 9.4 63.5 13.5C63.5 19.2 71 27 71 27C71 27 78.5 19.2 78.5 13.5C78.5 9.4 75.2 6 71 6ZM71 16.5C69.3 16.5 68 15.2 68 13.5C68 11.8 69.3 10.5 71 10.5C72.7 10.5 74 11.8 74 13.5C74 15.2 72.7 16.5 71 16.5Z" fill="#f97316"/>
-          <path d="M8 28L52 24L55 48L8 50Z" fill="url(#admLong3dTruck)"/>
-          <path d="M11 30L49 27L51 45L11 47Z" fill="#f8fafc"/>
-          <line x1="20" y1="29" x2="22" y2="46" stroke="#94a3b8" stroke-width="1.2"/>
-          <line x1="30" y1="28" x2="32" y2="46" stroke="#94a3b8" stroke-width="1.2"/>
-          <line x1="40" y1="27.5" x2="42" y2="45.5" stroke="#94a3b8" stroke-width="1.2"/>
-          <path d="M54 32H65L76 42V50H54V32Z" fill="url(#admLong3dTruck)"/>
-          <path d="M56 34.5H64.5L71.5 41H56V34.5Z" fill="#092d73"/>
-          <path d="M66 35L73.5 41.5H66V35Z" fill="#1d4ed8"/>
-          <rect x="56.5" y="43" width="16" height="3.2" rx="1" fill="#0f295e"/>
-          <circle cx="18" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-          <circle cx="29" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-          <circle cx="46" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-          <circle cx="67" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-        </svg>
-        <div>
-          <div class="wm">Truck<span>Go</span></div>
-          <div class="adm-badge">Launch Control Room</div>
-          <small style="color:#cbd5e1;">Smarter Logistics. Stronger Connections.</small>
+    <header class="zv-hero" style="margin-bottom:14px;">
+      <img src="/blue-truck-bg.png" alt="ZORVIKO Digital Blue Truck" class="zv-bg-truck" style="width:300px;height:92px;" />
+      <div class="zv-hero-inner">
+        <div class="zv-brand">
+          <img src="/zorviko-logo.png" alt="ZORVIKO Logo" class="zv-logo-img" style="width:58px;height:58px;border-radius:14px;" />
+          <div>
+            <div class="zv-wordmark" style="font-size:24px;">ZOR<span>VIKO</span> <span style="font-style:normal;font-size:12px;color:#fdba74;">Launch Control Room</span></div>
+            <div class="zv-tagline">Move • Connect • Grow</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a href="/index.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Desktop Web</a>
+          <a href="/app.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Mobile App</a>
+          <a href="/receipt.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Receipts</a>
         </div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;position:relative;z-index:1;">
-        <a href="/index.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Desktop Web</a>
-        <a href="/app.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Mobile App</a>
-        <a href="/receipt.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Receipts</a>
-      </div>
-    </div>
+    </header>
 
     <div id="adminGateCard" class="card">
       <h3 style="margin-top:0;">Admin Sign In (Email &amp; Access Code)</h3>
       <form id="adminLoginForm" class="grid-2">
-        <input id="adminEmail" type="email" placeholder="Admin Email (e.g. admin@truckgo.com)" required />
-        <input id="adminPass" type="password" placeholder="Admin Access Code (e.g. TruckGoAdmin2026)" required />
+        <input id="adminEmail" type="email" placeholder="Admin Email (e.g. admin@zorviko.com)" required />
+        <input id="adminPass" type="password" placeholder="Admin Access Code (e.g. ZorvikoAdmin2026)" required />
         <button type="submit">Unlock Control Room</button>
       </form>
       <div id="adminLoginMsg" style="font-size:13px;"></div>
@@ -190,7 +78,7 @@
 
       <div class="grid-3">
         <div class="card"><b>Total Loads</b><div id="admTotalLoads" style="font-size:22px;font-weight:800;margin-top:4px;">0</div></div>
-        <div class="card"><b>Total Freight Volume</b><div id="admTotalVol" style="font-size:22px;font-weight:800;margin-top:4px;color:var(--ok);">$0.00</div></div>
+        <div class="card"><b>Total Volume</b><div id="admTotalVol" style="font-size:22px;font-weight:800;margin-top:4px;color:var(--ok);">$0.00</div></div>
         <div class="card"><b>Platform Commission Earned</b><div id="admTotalComm" style="font-size:22px;font-weight:800;margin-top:4px;color:#fdba74;">$0.00</div></div>
       </div>
 
@@ -209,18 +97,14 @@
         <div id="adminUsersList"></div>
       </div>
     </div>
+
+    <div class="zv-footer-slogan">Move More. <span>Earn More.</span></div>
   </div>
 
   <script>
     let adminPasscode = '';
-
-    function getCargo(l) {
-      return l.cargoItem || l.cargoType || l.commodity || 'General Freight';
-    }
-
-    function getPickup(l) {
-      return `Pickup: ${l.pickupDate || 'Date N/A'}${l.pickupTime ? ' • ' + l.pickupTime : ''}`;
-    }
+    function getCargo(l) { return l.cargoItem || l.cargoType || l.commodity || 'General Freight'; }
+    function getPickup(l) { return `Pickup: ${l.pickupDate || 'Date N/A'}${l.pickupTime ? ' • ' + l.pickupTime : ''}`; }
 
     document.getElementById('adminLoginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -233,10 +117,7 @@
       });
       const out = await res.json();
       const msg = document.getElementById('adminLoginMsg');
-      if (!res.ok) {
-        msg.innerHTML = `<span style="color:#f87171;">${out.error || 'Access denied'}</span>`;
-        return;
-      }
+      if (!res.ok) { msg.innerHTML = `<span style="color:#f87171;">${out.error || 'Access denied'}</span>`; return; }
       adminPasscode = passcode;
       msg.innerHTML = `<span style="color:var(--ok);">Unlocked</span>`;
       document.getElementById('adminGateCard').classList.add('hidden');
@@ -281,10 +162,8 @@
               <span class="tag tag-orange">Cargo: ${getCargo(l)}</span>
               <span class="tag tag-ok">${getPickup(l)}</span>
               ${l.acceptedDriverPhone ? `<span class="tag">Driver Phone: ${l.acceptedDriverPhone}</span>` : ''}
-              <div style="margin-top:6px;"><b>${l.origin} → ${l.destination}</b> • Freight: $${Number(l.freightRateAmount || 0).toFixed(2)} • Commission: $${Number(l.commissionAmount || 0).toFixed(2)} • Total: <b>$${Number(l.totalRateAmount || 0).toFixed(2)}</b></div>
-              <div style="margin-top:6px;">
-                <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="color:#93c5fd;font-size:12px;font-weight:bold;">Open Receipt →</a>
-              </div>
+              <div style="margin-top:6px;"><b>${l.origin} → ${l.destination}</b> • Load Rate: $${Number(l.freightRateAmount || 0).toFixed(2)} • Commission: $${Number(l.commissionAmount || 0).toFixed(2)} • Total: <b>$${Number(l.totalRateAmount || 0).toFixed(2)}</b></div>
+              <div style="margin-top:6px;"><a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="color:#93c5fd;font-size:12px;font-weight:bold;">Open Receipt →</a></div>
             </div>
           `).join('')
         : '<small style="color:var(--muted);">No loads recorded yet.</small>';
@@ -305,5 +184,7 @@
       loadAdminData();
     }
   </script>
+
+  <link rel="stylesheet" href="/zorviko-media.css" />
 </body>
 </html>
