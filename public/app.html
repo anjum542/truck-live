@@ -6,234 +6,61 @@
   <title>TruckGo Mobile — Smarter Logistics. Stronger Connections.</title>
   <style>
     :root {
-      --bg-main: #070e1d;
-      --bg-card: #0e182d;
-      --bg-soft: #13213d;
-      --bg-input: #172645;
-      --border: #23365e;
-      --blue-1: #0b4fd6;
-      --blue-2: #062878;
-      --orange: #f97316;
-      --orange-hover: #ea580c;
-      --text: #f8fafc;
-      --muted: #9fb0cc;
-      --ok: #34d399;
+      --bg-main: #070e1d; --bg-card: #0e182d; --bg-soft: #13213d; --bg-input: #172645;
+      --border: #23365e; --blue-1: #0b4fd6; --orange: #f97316; --orange-hover: #ea580c;
+      --text: #f8fafc; --muted: #9fb0cc; --ok: #34d399;
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 14px 12px 84px 12px;
-      font-family: Arial, sans-serif;
-      background: var(--bg-main);
-      color: var(--text);
-    }
+    body { margin: 0; padding: 14px 12px 84px 12px; font-family: Arial, sans-serif; background: var(--bg-main); color: var(--text); }
     .phone-wrap { max-width: 440px; margin: 0 auto; }
-    .app-top {
-      position: relative;
-      overflow: hidden;
-      background: linear-gradient(135deg, #07193a, #0b2b66);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 12px 14px;
-      margin-bottom: 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-    }
-    .app-bg-truck {
-      position: absolute;
-      right: 4px;
-      bottom: -6px;
-      width: 190px;
-      height: 62px;
-      opacity: 0.2;
-      pointer-events: none;
-    }
-    .brand-box { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; }
-    .wordmark { font-size: 22px; font-weight: 800; font-style: italic; line-height: 1; }
-    .wordmark span { color: var(--orange); }
-    .tagline { font-size: 10px; color: #cbd5e1; margin-top: 3px; }
-    .top-link {
-      position: relative;
-      z-index: 1;
-      font-size: 11px;
-      font-weight: bold;
-      color: #fdba74;
-      text-decoration: none;
-      background: #3b1c08;
-      border: 1px solid var(--orange);
-      padding: 6px 9px;
-      border-radius: 8px;
-      white-space: nowrap;
-    }
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px;
-      margin-bottom: 12px;
-    }
-    .offer-strip {
-      background: #0b2454;
-      border: 1px solid var(--orange);
-      border-radius: 12px;
-      padding: 10px 12px;
-      margin-bottom: 12px;
-      font-size: 12px;
-      line-height: 1.45;
-    }
-    .status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      font-weight: bold;
-      color: #6ee7b7;
-      background: #064e3b;
-      padding: 4px 10px;
-      border-radius: 999px;
-      margin-bottom: 8px;
-    }
+    .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    .offer-strip { background: #0b2454; border: 1px solid var(--orange); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; line-height: 1.45; }
+    .status-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: bold; color: #6ee7b7; background: #064e3b; padding: 4px 10px; border-radius: 999px; margin-bottom: 8px; }
     .route-title { font-size: 20px; font-weight: 800; margin: 4px 0 8px 0; }
     .meta-line { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-    .tag {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: bold;
-      padding: 3px 8px;
-      border-radius: 6px;
-      margin: 0 5px 5px 0;
-      background: #17356e;
-      color: #93c5fd;
-    }
+    .tag { display: inline-block; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 6px; margin: 0 5px 5px 0; background: #17356e; color: #93c5fd; }
     .tag-orange { background: #4a1e07; color: #fdba74; }
     .tag-ok { background: #064e3b; color: #6ee7b7; }
     .map-box {
-      background: linear-gradient(90deg, #10254a, #17356e, #10254a);
-      border: 1px solid #2b4980;
-      border-radius: 12px;
-      padding: 14px 12px;
-      margin: 10px 0;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 12px;
-      font-weight: bold;
+      background: linear-gradient(90deg, #10254a, #17356e, #10254a); border: 1px solid #2b4980;
+      border-radius: 12px; padding: 14px 12px; margin: 10px 0; display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: bold;
     }
     .gps-line { flex: 1; height: 3px; background: var(--orange); margin: 0 8px; border-radius: 3px; }
-    .truck-facing-right {
-      display: inline-block;
-      transform: scaleX(-1);
-      font-size: 18px;
-      line-height: 1;
-    }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     label.lbl { display: block; font-size: 11px; font-weight: bold; color: #cbd5e1; margin-bottom: 3px; }
     input, select, button {
-      width: 100%;
-      padding: 9px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      color: var(--text);
-      margin-bottom: 8px;
-      font-size: 13px;
+      width: 100%; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--bg-input); color: var(--text); margin-bottom: 8px; font-size: 13px;
     }
-    button {
-      background: var(--orange);
-      color: #ffffff;
-      border: none;
-      font-weight: bold;
-      cursor: pointer;
-    }
+    button { background: var(--orange); color: #ffffff; border: none; font-weight: bold; cursor: pointer; }
     button:hover { background: var(--orange-hover); }
     .btn-blue { background: var(--blue-1); }
-    .btn-blue:hover { background: #1d4ed8; }
     .btn-dark { background: var(--bg-soft); border: 1px solid var(--border); }
-    .load-card {
-      background: var(--bg-soft);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px;
-      margin-bottom: 10px;
-    }
+    .load-card { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
     .bottom-nav {
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: #091326;
-      border-top: 1px solid var(--border);
-      padding: 8px 10px;
-      z-index: 50;
+      position: fixed; left: 0; right: 0; bottom: 0;
+      background: #091326; border-top: 1px solid var(--border); padding: 8px 10px; z-index: 50;
     }
-    .bottom-inner {
-      max-width: 440px;
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
-    }
-    .b-tab {
-      margin: 0;
-      padding: 7px 4px;
-      font-size: 11px;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--muted);
-    }
+    .bottom-inner { max-width: 440px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .b-tab { margin: 0; padding: 7px 4px; font-size: 11px; border-radius: 8px; background: transparent; color: var(--muted); }
     .b-tab.active { background: var(--orange); color: #ffffff; }
     .hidden { display: none; }
   </style>
 </head>
 <body>
   <div class="phone-wrap">
-    <div class="app-top">
-      <svg class="app-bg-truck" viewBox="0 0 220 70" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M8 14L154 10L162 48L8 52Z" fill="#2563eb"/>
-        <path d="M162 24H192L210 38V52H162V24Z" fill="#3b82f6"/>
-        <circle cx="42" cy="54" r="9" fill="#070e1d" stroke="#93c5fd" stroke-width="2.5"/>
-        <circle cx="132" cy="54" r="9" fill="#070e1d" stroke="#93c5fd" stroke-width="2.5"/>
-        <circle cx="188" cy="54" r="9" fill="#070e1d" stroke="#93c5fd" stroke-width="2.5"/>
-      </svg>
-
-      <div class="brand-box">
-        <svg width="54" height="48" viewBox="0 0 88 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="appLong3dBg" x1="0" y1="0" x2="88" y2="72" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#1b74ff"/>
-              <stop offset="55%" stop-color="#093899"/>
-              <stop offset="100%" stop-color="#041947"/>
-            </linearGradient>
-            <linearGradient id="appLong3dTruck" x1="6" y1="24" x2="80" y2="52" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#ffffff"/>
-              <stop offset="100%" stop-color="#cbd5e1"/>
-            </linearGradient>
-          </defs>
-          <rect x="2" y="2" width="84" height="68" rx="16" fill="url(#appLong3dBg)" stroke="#e2e8f0" stroke-width="2.2"/>
-          <path d="M8 28C22 12 46 10 62 18" stroke="#f97316" stroke-width="3.6" stroke-linecap="round"/>
-          <path d="M71 6C66.8 6 63.5 9.4 63.5 13.5C63.5 19.2 71 27 71 27C71 27 78.5 19.2 78.5 13.5C78.5 9.4 75.2 6 71 6ZM71 16.5C69.3 16.5 68 15.2 68 13.5C68 11.8 69.3 10.5 71 10.5C72.7 10.5 74 11.8 74 13.5C74 15.2 72.7 16.5 71 16.5Z" fill="#f97316"/>
-          <path d="M8 28L52 24L55 48L8 50Z" fill="url(#appLong3dTruck)"/>
-          <path d="M11 30L49 27L51 45L11 47Z" fill="#f8fafc"/>
-          <line x1="20" y1="29" x2="22" y2="46" stroke="#94a3b8" stroke-width="1.2"/>
-          <line x1="30" y1="28" x2="32" y2="46" stroke="#94a3b8" stroke-width="1.2"/>
-          <line x1="40" y1="27.5" x2="42" y2="45.5" stroke="#94a3b8" stroke-width="1.2"/>
-          <path d="M54 32H65L76 42V50H54V32Z" fill="url(#appLong3dTruck)"/>
-          <path d="M56 34.5H64.5L71.5 41H56V34.5Z" fill="#092d73"/>
-          <path d="M66 35L73.5 41.5H66V35Z" fill="#1d4ed8"/>
-          <rect x="56.5" y="43" width="16" height="3.2" rx="1" fill="#0f295e"/>
-          <circle cx="18" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-          <circle cx="29" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-          <circle cx="46" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-          <circle cx="67" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-        </svg>
-        <div>
-          <div class="wordmark">Truck<span>Go</span></div>
-          <div class="tagline">Smarter Logistics. Stronger Connections.</div>
+    <div class="tg-hero" style="padding:12px 14px;margin-bottom:12px;">
+      <img src="/blue-truck-bg.png" alt="Blue Truck Background" class="tg-bg-truck" style="width:190px;height:64px;right:6px;bottom:-4px;" />
+      <div class="tg-hero-inner">
+        <div class="tg-brand" style="gap:10px;">
+          <img src="/truckgo-logo.png" alt="TruckGo Logo" class="tg-logo-img" style="width:52px;height:52px;border-radius:12px;" />
+          <div>
+            <div class="tg-wordmark" style="font-size:22px;">Truck<span>Go</span></div>
+            <div class="tg-tagline" style="font-size:10px;">Smarter Logistics. Stronger Connections.</div>
+          </div>
         </div>
+        <a href="/index.html" style="font-size:11px;font-weight:bold;color:#fdba74;text-decoration:none;background:#3b1c08;border:1px solid var(--orange);padding:6px 9px;border-radius:8px;white-space:nowrap;">Desktop Web</a>
       </div>
-      <a href="/index.html" class="top-link">Desktop Web</a>
     </div>
 
     <div id="mobOfferBox" class="offer-strip"></div>
@@ -243,7 +70,7 @@
         <div class="status-pill">● Active Load</div>
         <div id="heroRouteTitle" class="route-title">No Active Load Yet</div>
         <div id="heroCargoPickup" class="meta-line">Cargo Item: — • Pickup: —</div>
-        <div id="heroMetrics" class="meta-line">0 Miles • $3.62/gal • $0.00 Payout</div>
+        <div id="heroMetrics" class="meta-line">0 Miles • $3.62/gal • Rate: $0.00</div>
         <button type="button" onclick="openTab('LOADS')">View Load Details &gt;</button>
       </div>
 
@@ -255,7 +82,7 @@
         <div class="map-box">
           <span>📍 Pickup</span>
           <div class="gps-line"></div>
-          <span class="truck-facing-right">🚛</span>
+          <span class="tg-truck-right" style="font-size:18px;">🚛</span>
           <div class="gps-line"></div>
           <span>🏁 Delivery</span>
         </div>
@@ -284,38 +111,20 @@
           <label class="lbl" for="mCargo">Cargo Item (What is the load? e.g. Meat, Rice)</label>
           <input id="mCargo" placeholder="e.g. Meat, Rice" required />
           <div class="grid-2">
-            <div>
-              <label class="lbl" for="mOrigin">Pickup Location</label>
-              <input id="mOrigin" placeholder="Dallas, TX" required />
-            </div>
-            <div>
-              <label class="lbl" for="mDest">Delivery Location</label>
-              <input id="mDest" placeholder="Atlanta, GA" required />
-            </div>
+            <div><label class="lbl" for="mOrigin">Pickup Location</label><input id="mOrigin" placeholder="Dallas, TX" required /></div>
+            <div><label class="lbl" for="mDest">Delivery Location</label><input id="mDest" placeholder="Atlanta, GA" required /></div>
           </div>
           <div class="grid-2">
-            <div>
-              <label class="lbl" for="mDate">Pickup Date</label>
-              <input id="mDate" type="date" required />
-            </div>
-            <div>
-              <label class="lbl" for="mTime">Pickup Time</label>
-              <input id="mTime" type="time" required />
-            </div>
+            <div><label class="lbl" for="mDate">Pickup Date</label><input id="mDate" type="date" required /></div>
+            <div><label class="lbl" for="mTime">Pickup Time</label><input id="mTime" type="time" required /></div>
           </div>
           <div class="grid-2">
-            <div>
-              <label class="lbl" for="mWeight">Weight (lbs)</label>
-              <input id="mWeight" type="number" value="32000" required />
-            </div>
-            <div>
-              <label class="lbl" for="mEquip">Truck Size</label>
-              <select id="mEquip"></select>
-            </div>
+            <div><label class="lbl" for="mWeight">Weight (lbs)</label><input id="mWeight" type="number" value="32000" required /></div>
+            <div><label class="lbl" for="mEquip">Truck Size</label><select id="mEquip"></select></div>
           </div>
           <label style="display:flex;align-items:center;font-size:12px;margin-bottom:8px;">
             <input id="mAgree" type="checkbox" style="width:auto;margin:0 6px 0 0;" required />
-            <span>Confirm Freight Rate, Commission &amp; Total Amount</span>
+            <span>Confirm Load Rate, Commission &amp; Total Amount</span>
           </label>
           <button type="submit">Post Load</button>
         </form>
@@ -359,13 +168,9 @@
     let allLoads = [];
     let currentActiveLoad = null;
 
-    function getCargo(l) {
-      return l.cargoItem || l.cargoType || l.commodity || 'General Freight';
-    }
-
-    function getPickup(l) {
-      return `Pickup: ${l.pickupDate || 'Date N/A'}${l.pickupTime ? ' • ' + l.pickupTime : ''}`;
-    }
+    function getCargo(l) { return l.cargoItem || l.cargoType || l.commodity || 'General Freight'; }
+    function getPickup(l) { return `Pickup: ${l.pickupDate || 'Date N/A'}${l.pickupTime ? ' • ' + l.pickupTime : ''}`; }
+    function getDriverRate(l) { return Number(l.carrierNetPayout ?? l.freightRateAmount ?? 0).toFixed(2); }
 
     function openTab(t) {
       document.querySelectorAll('.b-tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
@@ -383,7 +188,6 @@
 
       const offerBox = document.getElementById('mobOfferBox');
       const profOffer = document.getElementById('mobProfileRoleOffer');
-
       if (data.isLaunched && !data.promoActive) {
         const endedText = '<b>Normal System Active:</b> 3-month post-launch promotional window ended — normal system active.';
         offerBox.innerHTML = endedText;
@@ -395,9 +199,7 @@
       }
 
       const sel = document.getElementById('mEquip');
-      if (!sel.innerHTML && sizes.length) {
-        sel.innerHTML = sizes.map(s => `<option value="${s}">${s}</option>`).join('');
-      }
+      if (!sel.innerHTML && sizes.length) sel.innerHTML = sizes.map(s => `<option value="${s}">${s}</option>`).join('');
 
       const dInp = document.getElementById('mDate');
       const tInp = document.getElementById('mTime');
@@ -418,13 +220,13 @@
       if (!l) {
         document.getElementById('heroRouteTitle').textContent = 'No Active Load Yet';
         document.getElementById('heroCargoPickup').textContent = 'Cargo Item: — • Pickup: —';
-        document.getElementById('heroMetrics').textContent = '0 Miles • $3.62/gal • $0.00 Payout';
+        document.getElementById('heroMetrics').textContent = '0 Miles • $3.62/gal • Rate: $0.00';
         document.getElementById('gpsStatusText').textContent = 'Status: Waiting for active shipment';
         return;
       }
       document.getElementById('heroRouteTitle').textContent = `${l.origin} → ${l.destination}`;
       document.getElementById('heroCargoPickup').textContent = `Cargo Item: ${getCargo(l)} • ${getPickup(l)}`;
-      document.getElementById('heroMetrics').textContent = `${l.miles || 0} Miles • $${Number(l.fuelPricePerGal || 3.62).toFixed(2)}/gal • $${Number(l.carrierNetPayout || l.totalRateAmount || 0).toFixed(2)}`;
+      document.getElementById('heroMetrics').textContent = `${l.miles || 0} Miles • $${Number(l.fuelPricePerGal || 3.62).toFixed(2)}/gal • Rate: $${getDriverRate(l)}`;
 
       const isRest = Boolean(l.driverRestMode);
       const badge = document.getElementById('gpsBadge');
@@ -447,7 +249,7 @@
               <span class="tag tag-ok">${getPickup(l)}</span>
               <div style="font-size:15px;font-weight:bold;margin-top:4px;">${l.origin} → ${l.destination}</div>
               <div style="font-size:12px;color:var(--muted);margin-top:3px;">
-                ${l.miles} mi • Freight: $${Number(l.freightRateAmount).toFixed(2)} • Total: $${Number(l.totalRateAmount).toFixed(2)}
+                ${l.miles} mi • <b>Rate: $${getDriverRate(l)}</b>
                 ${l.acceptedDriverPhone ? `<br/>Driver Phone Sent: <b>${l.acceptedDriverPhone}</b>` : ''}
               </div>
               <div class="grid-2" style="margin-top:8px;">
@@ -468,7 +270,7 @@
               <div class="map-box" style="padding:10px;margin:8px 0;">
                 <span>📍 ${l.origin}</span>
                 <div class="gps-line"></div>
-                <span class="truck-facing-right">🚛</span>
+                <span class="tg-truck-right" style="font-size:18px;">🚛</span>
                 <div class="gps-line"></div>
                 <span>🏁 ${l.destination}</span>
               </div>
@@ -489,8 +291,7 @@
           companyName: document.getElementById('mCompany').value,
           postedByEmail: document.getElementById('mEmail').value,
           postedByRole: 'SHIPPER',
-          cargoItem,
-          cargoType: cargoItem,
+          cargoItem, cargoType: cargoItem,
           origin: document.getElementById('mOrigin').value,
           destination: document.getElementById('mDest').value,
           pickupDate: document.getElementById('mDate').value,
@@ -505,22 +306,13 @@
       const el = document.getElementById('mPostMsg');
       el.style.color = res.ok ? '#34d399' : '#f87171';
       el.textContent = out.message || out.error;
-      if (res.ok) {
-        document.getElementById('mAgree').checked = false;
-        loadData();
-      }
+      if (res.ok) { document.getElementById('mAgree').checked = false; loadData(); }
     });
 
     async function acceptMobLoad(loadCode) {
-      if (!document.getElementById('mAccAgree').checked) {
-        alert('Please open Profile tab and tick Agree first.');
-        return;
-      }
+      if (!document.getElementById('mAccAgree').checked) { alert('Please open Profile tab and tick Agree first.'); return; }
       const phoneVal = document.getElementById('mAccPhone').value.trim();
-      if (!phoneVal) {
-        alert('Please enter Driver Phone Number in Profile tab so it is sent on acceptance.');
-        return;
-      }
+      if (!phoneVal) { alert('Please enter Driver Phone Number in Profile tab so it is sent on acceptance.'); return; }
       const res = await fetch(`/api/loads/${loadCode}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -546,36 +338,24 @@
 
     async function toggleRest() {
       if (!currentActiveLoad) return;
-      const nextRest = !currentActiveLoad.driverRestMode;
       await fetch(`/api/loads/${currentActiveLoad.loadCode}/location`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ driverRestMode: nextRest }),
+        body: JSON.stringify({ driverRestMode: !currentActiveLoad.driverRestMode }),
       });
       loadData();
     }
 
     async function sendGps() {
-      if (!currentActiveLoad) {
-        alert('No active load to navigate.');
-        return;
-      }
-      if (!navigator.geolocation) {
-        alert('GPS not supported in this browser.');
-        return;
-      }
+      if (!currentActiveLoad) { alert('No active load to navigate.'); return; }
+      if (!navigator.geolocation) { alert('GPS not supported in this browser.'); return; }
       navigator.geolocation.getCurrentPosition(async (pos) => {
         const lat = Number(pos.coords.latitude.toFixed(5));
         const lng = Number(pos.coords.longitude.toFixed(5));
         await fetch(`/api/loads/${currentActiveLoad.loadCode}/location`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            driverRestMode: false,
-            trackingCity: `GPS (${lat}, ${lng})`,
-            lat,
-            lng,
-          }),
+          body: JSON.stringify({ driverRestMode: false, trackingCity: `GPS (${lat}, ${lng})`, lat, lng }),
         });
         loadData();
       }, () => alert('Location permission denied.'));
@@ -583,5 +363,7 @@
 
     loadData();
   </script>
+
+  <link rel="stylesheet" href="/truckgo-media.css" />
 </body>
 </html>
