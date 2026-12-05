@@ -1,0 +1,94 @@
+/* TruckGo Media Styles — Logo, Background Truck & Tracking Direction */
+
+.tg-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(120deg, #071633 0%, #0b2a66 55%, #070e1d 100%);
+  border: 1px solid #23365e;
+  border-radius: 16px;
+  padding: 18px 22px;
+  color: #f8fafc;
+  font-family: Arial, sans-serif;
+}
+
+.tg-bg-truck {
+  position: absolute;
+  right: 16px;
+  bottom: -6px;
+  width: 380px;
+  height: 116px;
+  object-fit: cover;
+  opacity: 0.28;
+  pointer-events: none;
+  border-radius: 10px;
+  z-index: 0;
+}
+
+.tg-hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.tg-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tg-logo-img {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  border-radius: 16px;
+  background: #062266;
+  border: 1px solid #2b4980;
+}
+
+.tg-wordmark {
+  font-size: 28px;
+  font-weight: 800;
+  font-style: italic;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.tg-wordmark span {
+  color: #f97316;
+}
+
+.tg-tagline {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-top: 4px;
+}
+
+/* Pickup (left) to Delivery (right) truck orientation */
+.tg-truck-right {
+  display: inline-block;
+  transform: scaleX(-1);
+}
+
+@media (max-width: 768px) {
+  .tg-bg-truck {
+    width: 210px;
+    height: 70px;
+    right: 8px;
+    bottom: -4px;
+    opacity: 0.2;
+  }
+
+  .tg-logo-img {
+    width: 54px;
+    height: 54px;
+    border-radius: 12px;
+  }
+
+  .tg-wordmark {
+    font-size: 22px;
+  }
+}
