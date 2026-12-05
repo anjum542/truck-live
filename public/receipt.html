@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TruckGo — Receipts, Statements & Invoices</title>
+  <title>ZORVIKO — Load Receipts, Statements & Invoices</title>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; padding: 18px; font-family: Arial, sans-serif; background: #070e1d; color: #0f172a; }
@@ -76,7 +76,7 @@
       }
 
       selectedLoad = (codeParam && allLoads.find(x => x.loadCode === codeParam)) || allLoads[0] || {
-        loadCode: 'TG-784562',
+        loadCode: 'ZV-784562',
         companyName: 'ABC Shipping Co.',
         cargoItem: 'Meat / Rice',
         origin: 'Dallas, TX',
@@ -85,13 +85,13 @@
         pickupTime: '08:00',
         miles: 887,
         equipmentType: '53 ft Dry Van',
-        freightRateAmount: 2800,
+        freightRateAmount: 1862.70,
         commissionPercent: 7,
-        commissionAmount: 196,
-        totalRateAmount: 2996,
-        carrierNetPayout: 2800,
+        commissionAmount: 130.39,
+        totalRateAmount: 1993.09,
+        carrierNetPayout: 1862.70,
         status: 'ACTIVE',
-        acceptedTruckUnit: 'TG-1023',
+        acceptedTruckUnit: 'ZV-1023',
         acceptedDriverName: 'Assigned Driver',
         acceptedDriverPhone: '+1-555-0192',
       };
@@ -111,10 +111,10 @@
       const headerHtml = `
         <div class="hdr">
           <div style="display:flex;align-items:center;gap:12px;">
-            <img src="/truckgo-logo.png" alt="TruckGo Logo" style="width:52px;height:52px;object-fit:contain;border-radius:12px;background:#062266;" />
+            <img src="/zorviko-logo.png" alt="ZORVIKO Logo" style="width:52px;height:52px;object-fit:contain;border-radius:12px;background:#062266;" />
             <div>
-              <div style="font-size:24px;font-weight:800;font-style:italic;color:#062266;line-height:1;">Truck<span style="color:#f97316;">Go</span></div>
-              <div style="font-size:11px;color:#475569;margin-top:3px;">Smarter Logistics. Stronger Connections.</div>
+              <div style="font-size:24px;font-weight:900;font-style:italic;color:#062266;line-height:1;">ZOR<span style="color:#f97316;">VIKO</span></div>
+              <div style="font-size:11px;color:#475569;margin-top:3px;">Move • Connect • Grow</div>
             </div>
           </div>
           <div class="doc-title-box">${titleMap[docType]}</div>
@@ -150,7 +150,7 @@
           <div class="info-box"><b>Load Rate Subtotal:</b> $${totalFreight.toFixed(2)} • <b>Platform Commission:</b> $${totalComm.toFixed(2)}</div>
           <div class="total-bar"><div class="lbl">STATEMENT SUMMARY TOTAL</div><div class="amt">$${totalNet.toFixed(2)}</div></div>
           <div class="footer-note">
-            <span>One-time pre-launch subscription only (Shipper $99, Broker $79, Truck Owner $49); all subscription fees are non-refundable once activated. Offers run for 3 months post-launch, then normal system applies.</span>
+            <span>Thank you for choosing ZORVIKO! One-time pre-launch subscription only (Shipper $99, Broker $79, Truck Owner $49); non-refundable once activated.</span>
             <span>Printed: ${nowStr}</span>
           </div>
         `;
@@ -185,9 +185,9 @@
           </tbody>
         </table>
         ${l.acceptedDriverName ? `<div class="info-box"><b>Assigned Truck &amp; Driver:</b> Truck ${l.acceptedTruckUnit || 'N/A'} • Driver ${l.acceptedDriverName} • Driver Phone: <b>${l.acceptedDriverPhone || 'On File'}</b></div>` : ''}
-        <div class="total-bar"><div class="lbl">${docType === 'PAYMENT' ? 'NET PAYOUT AMOUNT' : 'TOTAL AMOUNT'}</div><div class="amt">$${grandTotal.toFixed(2)}</div></div>
+        <div class="total-bar"><div class="lbl">${docType === 'PAYMENT' ? 'DRIVER EARNINGS / PAYOUT' : 'TOTAL AMOUNT'}</div><div class="amt">$${grandTotal.toFixed(2)}</div></div>
         <div class="footer-note">
-          <span>One-time pre-launch subscription only (Shipper $99, Broker $79, Truck Owner $49); all subscription fees are non-refundable once activated. Offers run for 3 months post-launch, then normal system applies.</span>
+          <span>Thank you for choosing ZORVIKO! One-time pre-launch subscription only; non-refundable once activated. Offers run for 3 months post-launch, then normal system applies.</span>
           <span>Status: ${l.status || 'RECORDED'} • ${nowStr}</span>
         </div>
       `;
@@ -196,6 +196,6 @@
     init();
   </script>
 
-  <link rel="stylesheet" href="/truckgo-media.css" />
+  <link rel="stylesheet" href="/zorviko-media.css" />
 </body>
 </html>
