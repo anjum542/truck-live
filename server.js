@@ -127,7 +127,7 @@ const state = {
       trackingCity: 'Birmingham, AL',
       acceptedTruckUnit: 'TG-1023',
       acceptedDriverName: 'Ahmed Khan',
-      acceptedDriverPhone: '555-0192',
+      acceptedDriverPhone: '+1-555-0192',
       createdAt: new Date().toISOString(),
     },
     {
@@ -160,7 +160,6 @@ const state = {
       createdAt: new Date().toISOString(),
     },
   ],
-  messages: {},
   notifications: [
     {
       id: 1,
@@ -350,8 +349,10 @@ const server = http.createServer(async (req, res) => {
         users: state.users.map((u) => ({
           name: u.name,
           email: u.email,
+          phone: u.phone || '',
           companyName: u.companyName,
           role: u.role,
+          verificationStatus: u.verificationStatus,
           referralCode: u.referralCode,
           subscriptionFee: u.subscriptionFee,
           subscriptionActive: u.subscriptionActive,
@@ -383,9 +384,10 @@ const server = http.createServer(async (req, res) => {
       if (body.mode === 'LOGIN') {
         const existing = state.users.find((u) => u.email === email);
         if (!existing) return sendJson(res, 404, { error: 'Account not found. Please sign up first.' });
+        existing.verificationStatus = 'AUTO_VERIFIED';
         existing.offerSummary = getRoleOffer(existing.role, state);
         return sendJson(res, 200, {
-          message: `Signed in as ${existing.name} (${existing.role}). ${NON_REFUNDABLE_POLICY}`,
+          message: `Signed in as ${existing.name} (${existing.role}) • Documents Auto-Verified. ${NON_REFUNDABLE_POLICY}`,
           user: existing,
         });
       }
@@ -421,9 +423,10 @@ const server = http.createServer(async (req, res) => {
       const newUser = {
         name: String(body.name || 'TruckGo Member').trim(),
         companyName: String(body.companyName || 'Logistics Partner').trim(),
+        phone: String(body.phone || '').trim(),
         email,
         role,
-        verificationStatus: 'VERIFIED',
+        verificationStatus: 'AUTO_VERIFIED',
         referralCode: `TG-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
         subscriptionFee: state.isLaunched ? 0 : cfg.subscriptionFee,
         subscriptionActive: false,
@@ -432,7 +435,7 @@ const server = http.createServer(async (req, res) => {
         zeroCommissionLoadsRemaining,
         registrationsCount: 0,
         offerSummary: getRoleOffer(role, state),
-        docs: String(body.docs || '').trim(),
+        docs: String(body.docs || 'Auto-Verified Document').trim(),
       };
 
       const idx = state.users.findIndex((u) => u.email === email);
@@ -440,7 +443,7 @@ const server = http.createServer(async (req, res) => {
       else state.users.push(newUser);
 
       return sendJson(res, 200, {
-        message: `Account ready for ${newUser.name} (${newUser.role}) — Pre-launch fee: $${newUser.subscriptionFee}. ${NON_REFUNDABLE_POLICY}`,
+        message: `Account Auto-Verified for ${newUser.name} (${newUser.role}) — Pre-launch fee: $${newUser.subscriptionFee}. ${NON_REFUNDABLE_POLICY}`,
         user: newUser,
       });
     }
@@ -578,24 +581,29 @@ const server = http.createServer(async (req, res) => {
       const carrierEmail = String(body.acceptedByEmail || '').trim().toLowerCase();
       const carrierUser = state.users.find((u) => u.email === carrierEmail);
       const feeFree = isTruckOwnerFeeFree(carrierUser);
+      const driverPhone = String(body.driverPhone || (carrierUser && carrierUser.phone) || '').trim();
+      if (!driverPhone) {
+        return sendJson(res, 400, { error: 'Driver phone number is required so it is sent when order is accepted.' });
+      }
 
       load.status = 'ACTIVE';
-      load.acceptedByCompany = String(body.acceptedByCompany || 'Carrier Fleet').trim();
+      load.acceptedByCompany = String(body.acceptedByCompany || (carrierUser && carrierUser.companyName) || 'Carrier Fleet').trim();
       load.acceptedByEmail = carrierEmail;
       load.acceptedTruckUnit = String(body.truckUnit || 'TG-1023').trim();
-      load.acceptedDriverName = String(body.driverName || 'Assigned Driver').trim();
-      load.acceptedDriverPhone = String(body.driverPhone || 'On File').trim();
+      load.acceptedDriverName = String(body.driverName || (carrierUser && carrierUser.name) || 'Assigned Driver').trim();
+      load.acceptedDriverPhone = driverPhone;
       load.carrierPlatformFee = feeFree ? 0 : load.carrierPlatformFee;
       load.carrierNetPayout = Number(Math.max(0, load.freightRateAmount - load.carrierPlatformFee).toFixed(2));
 
       addNotification(
-        `Load Accepted (${load.loadCode})`,
-        `${load.acceptedDriverName} (${load.acceptedTruckUnit}) accepted ${load.cargoItem} (${load.origin} → ${load.destination}).`,
+        `Order Accepted • Driver Phone Sent (${load.loadCode})`,
+        `${load.acceptedDriverName} (${load.acceptedTruckUnit}) • Driver Phone: ${load.acceptedDriverPhone} • ${load.origin} → ${load.destination}`,
         true
       );
 
       return sendJson(res, 200, {
-        message: `Load ${load.loadCode} accepted. Truck ${load.acceptedTruckUnit} & Driver ${load.acceptedDriverName} assigned.`,
+        message: `Order ${load.loadCode} accepted. Driver phone ${load.acceptedDriverPhone} sent with Truck ${load.acceptedTruckUnit} & Driver ${load.acceptedDriverName}.`,
+        driverPhoneSent: load.acceptedDriverPhone,
         load,
       });
     }
@@ -635,6 +643,7 @@ const server = http.createServer(async (req, res) => {
         truckUnit: String(body.truckUnit).trim(),
         equipmentType: String(body.equipmentType || '53 ft Dry Van').trim(),
         driverName: String(body.driverName).trim(),
+        driverPhone: String(body.driverPhone || '').trim(),
         currentCity: String(body.currentCity || '').trim(),
         feeFree3Months: feeFreeEligible,
       };
@@ -647,34 +656,12 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (req.method === 'POST' && pathname === '/api/messages') {
-      const body = await parseJsonBody(req);
-      const code = String(body.loadCode || '').trim().toUpperCase();
-      if (!code || !body.messageText) {
-        return sendJson(res, 400, { error: 'Load code and message text are required.' });
-      }
-      if (!state.messages[code]) state.messages[code] = [];
-      state.messages[code].push({
-        senderName: String(body.senderName || 'User').trim(),
-        senderRole: String(body.senderRole || 'USER').trim(),
-        messageText: String(body.messageText).trim(),
-        time: new Date().toLocaleTimeString(),
-      });
-      return sendJson(res, 200, { message: 'Message sent.' });
-    }
-
-    const msgGetMatch = pathname.match(/^\/api\/messages\/([^/]+)$/);
-    if (req.method === 'GET' && msgGetMatch) {
-      const code = decodeURIComponent(msgGetMatch[1]).trim().toUpperCase();
-      return sendJson(res, 200, { messages: state.messages[code] || [] });
-    }
-
     if (req.method === 'POST' && pathname === '/api/admin/login') {
       const body = await parseJsonBody(req);
       const email = String(body.email || '').trim().toLowerCase();
       const passcode = String(body.passcode || '').trim();
       if (email !== ADMIN_EMAIL.toLowerCase() || passcode !== ADMIN_PASSCODE) {
-        return sendJson(res, 401, { error: 'Invalid admin email or passcode.' });
+        return sendJson(res, 401, { error: 'Invalid admin email or access code.' });
       }
       return sendJson(res, 200, { ok: true, message: 'Admin unlocked.' });
     }
