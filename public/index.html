@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TruckGo — Smarter Logistics. Stronger Connections.</title>
+  <title>ZORVIKO — Move • Connect • Grow | Global Trucking Marketplace</title>
   <style>
     :root {
       --bg-main: #070e1d;
@@ -170,32 +170,42 @@
   <div class="wrap">
     <div id="launchBanner" class="card hold" style="padding:10px 14px;"><b>Launch Mode Status:</b> Checking...</div>
 
-    <header class="tg-hero" style="margin-bottom:14px;">
-      <img src="/blue-truck-bg.png" alt="Blue Truck Background" class="tg-bg-truck" />
-      <div class="tg-hero-inner">
-        <div class="tg-brand">
-          <img src="/truckgo-logo.png" alt="TruckGo Logo" class="tg-logo-img" />
+    <header class="zv-hero" style="margin-bottom:14px;">
+      <img src="/blue-truck-bg.png" alt="ZORVIKO Digital Blue Truck" class="zv-bg-truck" />
+      <div class="zv-hero-inner">
+        <div class="zv-brand">
+          <img src="/zorviko-logo.png" alt="ZORVIKO Logo" class="zv-logo-img" />
           <div>
-            <div class="tg-wordmark">Truck<span>Go</span></div>
-            <div class="tg-tagline">Smarter Logistics. Stronger Connections.</div>
+            <div class="zv-wordmark">ZOR<span>VIKO</span></div>
+            <div class="zv-tagline">Move • Connect • Grow</div>
+            <div class="zv-subline">The Global Trucking Marketplace — Find Loads. Book Smart. Drive More. Earn More.</div>
           </div>
         </div>
 
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <a href="/app.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">📱 Mobile App</a>
-          <a href="/receipt.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">🧾 Receipts</a>
-          <a href="/admin.html" style="background:#3b1c08;color:#fdba74;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--orange);">Admin Control Room →</a>
+          <button type="button" class="btn-inline" style="margin:0;" onclick="switchSection('LOADS')">Find Loads →</button>
+          <button type="button" class="btn-inline btn-blue" style="margin:0;" onclick="switchSection('PROFILE')">Join Now</button>
+          <a href="/app.html" style="background:#132852;color:#93c5fd;padding:7px 11px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">📱 Mobile App</a>
+          <a href="/receipt.html" style="background:#132852;color:#93c5fd;padding:7px 11px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">🧾 Receipts</a>
+          <a href="/admin.html" style="background:#3b1c08;color:#fdba74;padding:7px 11px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--orange);">Admin →</a>
         </div>
       </div>
     </header>
 
+    <div class="zv-features-4">
+      <div class="zv-feat-pill">⚡ <span>Smart Matching</span></div>
+      <div class="zv-feat-pill">📍 <span>Real-Time Tracking</span></div>
+      <div class="zv-feat-pill">🛡️ <span>Secure Payments</span></div>
+      <div class="zv-feat-pill">📈 <span>Maximize Earnings</span></div>
+    </div>
+
     <div class="nav-bar">
       <div class="nav-tabs">
-        <button type="button" class="nav-tab active" data-sec="DASHBOARD" onclick="switchSection('DASHBOARD')">Dashboard</button>
+        <button type="button" class="nav-tab active" data-sec="DASHBOARD" onclick="switchSection('DASHBOARD')">Home / Dashboard</button>
         <button type="button" class="nav-tab" data-sec="LOADS" onclick="switchSection('LOADS')">Loads</button>
         <button type="button" class="nav-tab" data-sec="TRACKING" onclick="switchSection('TRACKING')">Tracking</button>
         <button type="button" class="nav-tab" data-sec="PAYMENTS" onclick="switchSection('PAYMENTS')">Payments</button>
-        <button type="button" class="nav-tab" data-sec="PROFILE" onclick="switchSection('PROFILE')">Profile</button>
+        <button type="button" class="nav-tab" data-sec="PROFILE" onclick="switchSection('PROFILE')">Profile / Join</button>
       </div>
 
       <div>
@@ -228,8 +238,8 @@
       <div class="stat-card">
         <div class="stat-icon">⛽</div>
         <div>
-          <div class="stat-val" id="statFuelRate">$3.62/gal</div>
-          <div class="stat-lbl">Avg Fuel Rate</div>
+          <div class="stat-val" id="statFuelRate">$3.90/gal</div>
+          <div class="stat-lbl">Live Diesel Rate</div>
         </div>
       </div>
       <div class="stat-card">
@@ -246,7 +256,7 @@
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
             <h3 style="margin:0;">Available Loads</h3>
-            <button type="button" class="btn-inline btn-blue" onclick="switchSection('LOADS')">View All →</button>
+            <button type="button" class="btn-inline btn-blue" onclick="switchSection('LOADS')">See All →</button>
           </div>
           <div id="dashboardAvailableLoads"></div>
         </div>
@@ -281,11 +291,11 @@
 
             <div class="grid-2">
               <div>
-                <label class="field-label" for="loadOrigin">Pickup Location</label>
+                <label class="field-label" for="loadOrigin">Pickup Location (City, ST)</label>
                 <input id="loadOrigin" placeholder="e.g. Dallas, TX" oninput="previewQuote()" required />
               </div>
               <div>
-                <label class="field-label" for="loadDest">Delivery Location</label>
+                <label class="field-label" for="loadDest">Delivery Location (City, ST)</label>
                 <input id="loadDest" placeholder="e.g. Atlanta, GA" oninput="previewQuote()" required />
               </div>
             </div>
@@ -341,13 +351,13 @@
           <h3 style="margin-top:0;">Quick Actions</h3>
           <button type="button" onclick="switchSection('LOADS')">🔍 Find Loads</button>
           <button type="button" onclick="switchSection('TRACKING')">📍 Track Shipment</button>
-          <button type="button" onclick="switchSection('PAYMENTS')">📊 View Earnings &amp; Statements</button>
+          <button type="button" onclick="switchSection('PAYMENTS')">📊 My Earnings &amp; Statements</button>
 
           <hr style="border-color:var(--border);margin:14px 0;"/>
           <h4 style="margin:0 0 8px 0;">Carrier / Driver Acceptance Details</h4>
           <small style="display:block;color:var(--muted);margin-bottom:8px;">When an order is accepted, the Driver Phone Number is sent and attached to the load.</small>
           <input id="acceptCompany" placeholder="Carrier / Company Name" />
-          <input id="acceptTruck" placeholder="Truck # (e.g. TG-1023)" />
+          <input id="acceptTruck" placeholder="Truck # (e.g. ZV-1023)" />
           <input id="acceptDriver" placeholder="Driver Name" />
           <input id="acceptPhone" placeholder="Driver Phone Number (Sent on Accept)" required />
           <label style="display:flex;align-items:center;font-size:12px;">
@@ -429,7 +439,7 @@
           <form id="truckForm">
             <input id="truckCompany" placeholder="Company Name" required />
             <input id="truckEmail" type="email" placeholder="Truck Owner Email" required />
-            <input id="truckUnit" placeholder="Truck # (e.g. TG-1023)" required />
+            <input id="truckUnit" placeholder="Truck # (e.g. ZV-1023)" required />
             <select id="truckEquip"></select>
             <input id="truckDriver" placeholder="Driver Name" required />
             <input id="truckDriverPhone" placeholder="Driver Phone Number" required />
@@ -439,6 +449,8 @@
         </div>
       </div>
     </div>
+
+    <div class="zv-footer-slogan">Move More. <span>Earn More.</span></div>
   </div>
 
   <script>
@@ -558,18 +570,18 @@
         banner.className = 'card live';
         banner.style.padding = '10px 14px';
         banner.innerHTML = promoActiveState
-          ? '<b>Launch Status:</b> TruckGo is <b>LIVE</b> — 3-month post-launch offer window active (new pre-launch subscriptions closed).'
-          : '<b>Launch Status:</b> TruckGo is <b>LIVE</b> — 3-month promotional period ended; normal system active.';
+          ? '<b>ZORVIKO Launch Status:</b> Platform is <b>LIVE</b> — 3-month post-launch offer window active (new pre-launch subscriptions closed).'
+          : '<b>ZORVIKO Launch Status:</b> Platform is <b>LIVE</b> — 3-month promotional period ended; normal system active.';
       } else {
         banner.className = 'card hold';
         banner.style.padding = '10px 14px';
-        banner.innerHTML = '<b>Launch Mode Status:</b> Platform is in <b>Pre-Launch / HOLD</b> — one-time subscriptions ($99 / $79 / $49) &amp; driver pre-launch registrations active before launch.';
+        banner.innerHTML = '<b>ZORVIKO Launch Mode:</b> Platform is in <b>Pre-Launch / HOLD</b> — one-time subscriptions ($99 / $79 / $49) &amp; driver pre-launch registrations active before launch.';
       }
 
       const totalMiles = allLoads.reduce((s, x) => s + Number(x.miles || 0), 0);
       const avgFuel = allLoads.length
-        ? (allLoads.reduce((s, x) => s + Number(x.fuelPricePerGal || 3.62), 0) / allLoads.length)
-        : 3.62;
+        ? (allLoads.reduce((s, x) => s + Number(x.fuelPricePerGal || 3.90), 0) / allLoads.length)
+        : 3.90;
 
       document.getElementById('statTotalLoads').textContent = allLoads.length.toLocaleString();
       document.getElementById('statTotalMiles').textContent = totalMiles.toLocaleString();
@@ -712,7 +724,7 @@
       const q = out.quote;
       document.getElementById('quotePreviewBox').innerHTML = `
         <div><b>Cargo Item:</b> <span style="color:#fdba74;">${cargoItem}</span> • <b>Pickup:</b> <span style="color:#6ee7b7;">${pickupDate} ${pickupTime}</span></div>
-        <div style="margin-top:4px;"><b>Route:</b> ${q.origin} → ${q.destination} (${q.miles} mi / ${q.kilometers} km)</div>
+        <div style="margin-top:4px;"><b>Route:</b> ${q.origin} (${q.originState}) → ${q.destination} (${q.destState}) • <b>${q.miles} mi</b> (${q.kilometers} km) • <b>$${q.perMileRate.toFixed(2)}/mi</b></div>
         <div style="margin-top:4px;"><b>Load Rate:</b> $${q.freightRateAmount.toFixed(2)} + <b>Commission (${q.commissionPercent}%):</b> $${q.commissionAmount.toFixed(2)} = <b style="color:var(--ok);">Total $${q.totalRateAmount.toFixed(2)}</b></div>
       `;
     }
@@ -861,6 +873,6 @@
     loadOverview();
   </script>
 
-  <link rel="stylesheet" href="/truckgo-media.css" />
+  <link rel="stylesheet" href="/zorviko-media.css" />
 </body>
 </html>
