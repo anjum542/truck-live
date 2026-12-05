@@ -585,10 +585,9 @@
 
     function buildLoadRowHtml(l) {
       const isCarrier = activePortal === 'TRUCK_OWNER' || activePortal === 'DRIVER';
-      // Driver / Truck Owner sees ONLY the rate they receive (commission stays hidden from them)
       const rateDisplay = isCarrier
         ? `<b>Rate: $${Number(l.carrierNetPayout).toFixed(2)}</b>`
-        : `$${Number(l.freightRateAmount).toFixed(2)} Freight • <b>Total: $${Number(l.totalRateAmount).toFixed(2)}</b>`;
+        : `$${Number(l.freightRateAmount).toFixed(2)} Load Rate • <b>Total: $${Number(l.totalRateAmount).toFixed(2)}</b>`;
       const phoneBadge = l.acceptedDriverPhone ? `<span class="tag tag-ok">Driver Phone: ${l.acceptedDriverPhone}</span>` : '';
 
       return `
@@ -652,7 +651,7 @@
                   ${l.acceptedDriverPhone ? ` • Driver Phone: <b>${l.acceptedDriverPhone}</b>` : ''}
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}&doc=FREIGHT" target="_blank" style="background:var(--orange);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;font-weight:bold;text-decoration:none;">Freight Receipt</a>
+                  <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}&doc=FREIGHT" target="_blank" style="background:var(--orange);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;font-weight:bold;text-decoration:none;">Load Receipt</a>
                   <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}&doc=PAYMENT" target="_blank" style="background:var(--blue-1);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;font-weight:bold;text-decoration:none;">Payment Receipt</a>
                   ${!isCarrier ? `<a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}&doc=INVOICE" target="_blank" style="background:#1e3a8a;color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;font-weight:bold;text-decoration:none;">Business Invoice</a>` : ''}
                 </div>
@@ -714,7 +713,7 @@
       document.getElementById('quotePreviewBox').innerHTML = `
         <div><b>Cargo Item:</b> <span style="color:#fdba74;">${cargoItem}</span> • <b>Pickup:</b> <span style="color:#6ee7b7;">${pickupDate} ${pickupTime}</span></div>
         <div style="margin-top:4px;"><b>Route:</b> ${q.origin} → ${q.destination} (${q.miles} mi / ${q.kilometers} km)</div>
-        <div style="margin-top:4px;"><b>Freight Rate:</b> $${q.freightRateAmount.toFixed(2)} + <b>Commission (${q.commissionPercent}%):</b> $${q.commissionAmount.toFixed(2)} = <b style="color:var(--ok);">Total $${q.totalRateAmount.toFixed(2)}</b></div>
+        <div style="margin-top:4px;"><b>Load Rate:</b> $${q.freightRateAmount.toFixed(2)} + <b>Commission (${q.commissionPercent}%):</b> $${q.commissionAmount.toFixed(2)} = <b style="color:var(--ok);">Total $${q.totalRateAmount.toFixed(2)}</b></div>
       `;
     }
 
