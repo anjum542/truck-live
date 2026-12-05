@@ -389,6 +389,9 @@ function serveStaticFile(res, filePath) {
     '.json': 'application/json; charset=utf-8',
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
     '.svg': 'image/svg+xml',
   };
   fs.readFile(filePath, (err, content) => {
@@ -776,6 +779,19 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && routeMap[pathname]) {
       return serveStaticFile(res, path.join(PUBLIC_DIR, routeMap[pathname]));
+    }
+
+    if (req.method === 'GET') {
+      const decodedPathname = decodeURIComponent(pathname);
+      const safeRelPath = path.normalize(decodedPathname).replace(/^(\.\.[/\\])+/, '');
+      const candidatePath = path.join(PUBLIC_DIR, safeRelPath);
+      if (
+        candidatePath.startsWith(PUBLIC_DIR) &&
+        fs.existsSync(candidatePath) &&
+        fs.statSync(candidatePath).isFile()
+      ) {
+        return serveStaticFile(res, candidatePath);
+      }
     }
 
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
