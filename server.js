@@ -5,8 +5,12 @@ const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@truckgo.com';
-const ADMIN_PASSCODE = process.env.ADMIN_PASSCODE || 'TruckGoAdmin2026';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@zorviko.com';
+const ADMIN_PASSCODE = process.env.ADMIN_PASSCODE || 'ZorvikoAdmin2026';
+
+const BRAND_NAME = 'ZORVIKO';
+const BRAND_TAGLINE = 'Move • Connect • Grow';
+const BRAND_SUBTITLE = 'The Global Trucking Marketplace — Find Loads. Book Smart. Drive More. Earn More.';
 
 const NON_REFUNDABLE_POLICY =
   'One-time pre-launch subscription only. All subscription fees are non-refundable once activated. After launch (LIVE), new subscriptions close; active offers run for 3 months post-launch, then normal system applies.';
@@ -19,54 +23,72 @@ const TRUCK_SIZES = [
   'Hotshot / Gooseneck',
 ];
 
+const BASE_CPM = {
+  '53 ft Dry Van': 1.70,
+  'Dry Van': 1.70,
+  '53 ft Refrigerated (Reefer)': 1.95,
+  Reefer: 1.95,
+  '48 ft Flatbed': 2.10,
+  Flatbed: 2.10,
+  '26 ft Box Truck': 1.55,
+  'Hotshot / Gooseneck': 1.85,
+};
+
+const BASE_DIESEL_PRICE = 3.00;
+const TRUCK_MPG = 6.0;
+
+const ZONE_MULTIPLIERS = {
+  NY: 1.2,
+  IL: 1.2,
+  CA: 1.2,
+  TX: 1.0,
+  GA: 1.0,
+  OH: 1.0,
+  FL: 0.8,
+  AZ: 0.8,
+  NV: 0.8,
+};
+
 const ROLE_CONFIG = {
   SHIPPER: {
     subscriptionFee: 99,
     baseCommissionPercent: 10,
     promoCommissionPercent: 7,
-    carrierFeeUnder200Km: 0,
-    carrierFeeOver200Km: 0,
   },
   BROKER: {
     subscriptionFee: 79,
     baseCommissionPercent: 5,
     promoCommissionPercent: 3,
-    carrierFeeUnder200Km: 0,
-    carrierFeeOver200Km: 0,
   },
   TRUCK_OWNER: {
     subscriptionFee: 49,
     baseCommissionPercent: 10,
     promoCommissionPercent: 7,
-    carrierFeeUnder200Km: 2,
-    carrierFeeOver200Km: 5,
     freeMonthsAfterSub: 3,
   },
   DRIVER: {
     subscriptionFee: 0,
     baseCommissionPercent: 10,
     promoCommissionPercent: 7,
-    carrierFeeUnder200Km: 2,
-    carrierFeeOver200Km: 5,
     leaderboard: { first: 5000, second: 3000, third: 2000, totalPool: 10000 },
   },
 };
 
-function isPostLaunchPromoActive(state) {
-  if (!state.isLaunched || !state.launchedAt) return false;
+function isPostLaunchPromoActive(stateObj) {
+  if (!stateObj.isLaunched || !stateObj.launchedAt) return false;
   const threeMonthsMs = 90 * 24 * 60 * 60 * 1000;
-  return Date.now() - Number(state.launchedAt) <= threeMonthsMs;
+  return Date.now() - Number(stateObj.launchedAt) <= threeMonthsMs;
 }
 
-function getRoleOffer(role, state) {
-  const postLaunchPromo = isPostLaunchPromoActive(state);
-  const promoEnded = state.isLaunched && !postLaunchPromo;
+function getRoleOffer(role, stateObj) {
+  const postLaunchPromo = isPostLaunchPromoActive(stateObj);
+  const promoEnded = stateObj.isLaunched && !postLaunchPromo;
 
   if (promoEnded) {
     return '3-month post-launch promotional window ended — Normal System is now active with no offers.';
   }
 
-  const timingNote = state.isLaunched
+  const timingNote = stateObj.isLaunched
     ? 'Active for 3 months after launch (LIVE); new pre-launch subscriptions are now closed.'
     : 'Pre-launch subscription & registrations required before launch; runs for 3 months after launch (LIVE).';
 
@@ -82,13 +104,47 @@ function getRoleOffer(role, state) {
   return `Driver Offer ($10,000 Leaderboard): Registrations must be completed BEFORE launch. Top 3 winners: 1st = $5,000, 2nd = $3,000, 3rd = $2,000. ${timingNote} Non-refundable subscription rules apply where relevant.`;
 }
 
+function extractStateCode(locationStr, fallbackState) {
+  if (fallbackState && /^[A-Za-z]{2}$/.test(String(fallbackState).trim())) {
+    return String(fallbackState).trim().toUpperCase();
+  }
+  const match = String(locationStr || '').match(/,\s*([A-Za-z]{2})\b/);
+  return match ? match[1].toUpperCase() : 'TX';
+}
+
+function getLiveDieselPrice() {
+  return 3.90;
+}
+
+function calculateFuelSurcharge(currentDieselPrice) {
+  if (currentDieselPrice > BASE_DIESEL_PRICE) {
+    return Number(((currentDieselPrice - BASE_DIESEL_PRICE) / TRUCK_MPG).toFixed(2));
+  }
+  return 0.0;
+}
+
+function getZoneMultiplier(originState, destState) {
+  const orig = String(originState || '').toUpperCase().trim();
+  const dest = String(destState || '').toUpperCase().trim();
+  if (['FL', 'AZ'].includes(dest) && !['FL', 'AZ'].includes(orig)) {
+    return 1.15;
+  }
+  return ZONE_MULTIPLIERS[orig] ?? 1.0;
+}
+
 const state = {
   isLaunched: false,
   launchedAt: null,
+  brand: {
+    name: BRAND_NAME,
+    tagline: BRAND_TAGLINE,
+    subtitle: BRAND_SUBTITLE,
+    footerSlogan: 'Move More. Earn More.',
+  },
   market: {
-    maxAdvanceDays: 30,
-    carrierFeeUnder200Km: 2,
-    carrierFeeOver200Km: 5,
+    baseDieselPrice: BASE_DIESEL_PRICE,
+    truckMpg: TRUCK_MPG,
+    zoneMultipliers: ZONE_MULTIPLIERS,
     driverLeaderboard: { first: 5000, second: 3000, third: 2000, totalPool: 10000 },
     truckOwnerFreeMonths: 3,
     promoMonthsAfterLaunch: 3,
@@ -99,7 +155,7 @@ const state = {
   trucks: [],
   loads: [
     {
-      loadCode: 'TG-784562',
+      loadCode: 'ZV-784562',
       companyName: 'Lone Star Foods',
       postedByEmail: 'dispatch@lonestarfoods.example',
       postedByRole: 'SHIPPER',
@@ -115,23 +171,24 @@ const state = {
       loadMode: 'Full Load',
       miles: 887,
       kilometers: 1427,
-      fuelPricePerGal: 3.62,
-      freightRateAmount: 2800,
+      fuelPricePerGal: 3.90,
+      perMileRate: 2.10,
+      freightRateAmount: 1862.70,
       commissionPercent: 7,
-      commissionAmount: 196,
-      totalRateAmount: 2996,
-      carrierPlatformFee: 0,
-      carrierNetPayout: 2800,
+      commissionAmount: 130.39,
+      totalRateAmount: 1993.09,
+      carrierNetPayout: 1862.70,
+      rateMessage: 'Dynamic Market Rate Applied',
       status: 'ACTIVE',
       driverRestMode: false,
       trackingCity: 'Birmingham, AL',
-      acceptedTruckUnit: 'TG-1023',
+      acceptedTruckUnit: 'ZV-1023',
       acceptedDriverName: 'Ahmed Khan',
       acceptedDriverPhone: '+1-555-0192',
       createdAt: new Date().toISOString(),
     },
     {
-      loadCode: 'TG-784599',
+      loadCode: 'ZV-784599',
       companyName: 'Delta Grain Co.',
       postedByEmail: 'orders@deltagrain.example',
       postedByRole: 'BROKER',
@@ -147,13 +204,14 @@ const state = {
       loadMode: 'Standard',
       miles: 586,
       kilometers: 943,
-      fuelPricePerGal: 3.58,
-      freightRateAmount: 1950,
+      fuelPricePerGal: 3.90,
+      perMileRate: 1.85,
+      freightRateAmount: 1084.10,
       commissionPercent: 3,
-      commissionAmount: 58.5,
-      totalRateAmount: 2008.5,
-      carrierPlatformFee: 0,
-      carrierNetPayout: 1950,
+      commissionAmount: 32.52,
+      totalRateAmount: 1116.62,
+      carrierNetPayout: 1084.10,
+      rateMessage: 'Dynamic Market Rate Applied',
       status: 'NEW',
       driverRestMode: false,
       trackingCity: 'Houston, TX',
@@ -163,7 +221,7 @@ const state = {
   notifications: [
     {
       id: 1,
-      title: 'Pre-Launch Mode Active',
+      title: 'ZORVIKO Pre-Launch Mode Active',
       detail: NON_REFUNDABLE_POLICY,
       time: new Date().toLocaleTimeString(),
       playSound: false,
@@ -186,7 +244,7 @@ function addNotification(title, detail, playSound = false) {
 function estimateRouteMetrics(origin, destination) {
   const hash = crypto.createHash('sha256').update(`${origin}|${destination}`).digest('hex');
   const num = parseInt(hash.slice(0, 6), 16);
-  const miles = 220 + (num % 1450);
+  const miles = 120 + (num % 1480);
   const kilometers = Math.round(miles * 1.60934);
   return { miles, kilometers };
 }
@@ -206,17 +264,17 @@ function getEffectiveCommissionPercent(role, posterUser) {
   if (offersActive && posterUser && posterUser.subscriptionActive && posterUser.zeroCommissionLoadsRemaining > 0) {
     return 0;
   }
-
   if (offersActive && posterUser && posterUser.subscriptionActive) {
     return cfg.promoCommissionPercent;
   }
-
   return cfg.baseCommissionPercent;
 }
 
 function computeLoadQuote({
   origin,
   destination,
+  originState,
+  destState,
   cargoItem,
   pickupDate,
   pickupTime,
@@ -225,42 +283,57 @@ function computeLoadQuote({
   loadMode,
   role,
   posterUser,
-  carrierUser,
 }) {
   const { miles, kilometers } = estimateRouteMetrics(origin, destination);
   const lbs = Math.max(1, Number(weightLbs || 30000));
-  const baseRatePerMile = equipmentType && equipmentType.includes('Refrigerated') ? 3.25 : 2.85;
-  const modeMultiplier = loadMode === 'Expedited' ? 1.15 : loadMode === 'Return' ? 0.92 : 1.0;
-  const freightRateAmount = Number((miles * baseRatePerMile * modeMultiplier).toFixed(2));
+  const equip = equipmentType || '53 ft Dry Van';
+  const origCode = extractStateCode(origin, originState);
+  const destCode = extractStateCode(destination, destState);
+  const liveDiesel = getLiveDieselPrice();
+
+  let freightRateAmount;
+  let perMileRate;
+  let rateMessage;
+
+  if (miles <= 150) {
+    freightRateAmount = 400.00;
+    perMileRate = Number((freightRateAmount / Math.max(1, miles)).toFixed(2));
+    rateMessage = 'Short Haul Flat Rate Applied';
+  } else {
+    const baseRatePerMile = BASE_CPM[equip] ?? 1.70;
+    const fuelSurchargePerMile = calculateFuelSurcharge(liveDiesel);
+    const multiplier = getZoneMultiplier(origCode, destCode);
+    perMileRate = Number(((baseRatePerMile + fuelSurchargePerMile) * multiplier).toFixed(2));
+    freightRateAmount = Number((perMileRate * miles).toFixed(2));
+    rateMessage = 'Dynamic Market Rate Applied';
+  }
 
   const commissionPercent = getEffectiveCommissionPercent(role, posterUser);
   const commissionAmount = Number(((freightRateAmount * commissionPercent) / 100).toFixed(2));
   const totalRateAmount = Number((freightRateAmount + commissionAmount).toFixed(2));
-
-  let carrierPlatformFee = kilometers < 200 ? 2 : 5;
-  if (isTruckOwnerFeeFree(carrierUser)) {
-    carrierPlatformFee = 0;
-  }
-  const carrierNetPayout = Number(Math.max(0, freightRateAmount - carrierPlatformFee).toFixed(2));
+  const carrierNetPayout = freightRateAmount;
 
   return {
     origin,
     destination,
+    originState: origCode,
+    destState: destCode,
     cargoItem: cargoItem || 'General Freight',
     pickupDate: pickupDate || '',
     pickupTime: pickupTime || '',
     weightLbs: lbs,
-    equipmentType: equipmentType || '53 ft Dry Van',
+    equipmentType: equip,
     loadMode: loadMode || 'Standard',
     miles,
     kilometers,
-    fuelPricePerGal: 3.62,
+    fuelPricePerGal: liveDiesel,
+    perMileRate,
     freightRateAmount,
     commissionPercent,
     commissionAmount,
     totalRateAmount,
-    carrierPlatformFee,
     carrierNetPayout,
+    rateMessage,
   };
 }
 
@@ -339,6 +412,7 @@ const server = http.createServer(async (req, res) => {
         isLaunched: state.isLaunched,
         launchedAt: state.launchedAt,
         promoActive: isPostLaunchPromoActive(state),
+        brand: state.brand,
         market: state.market,
         truckSizes: TRUCK_SIZES,
         quotas: ROLE_CONFIG,
@@ -369,10 +443,7 @@ const server = http.createServer(async (req, res) => {
       const posterUser = state.users.find(
         (u) => u.email && body.postedByEmail && u.email.toLowerCase() === String(body.postedByEmail).toLowerCase()
       );
-      const carrierUser = state.users.find(
-        (u) => u.email && body.carrierEmail && u.email.toLowerCase() === String(body.carrierEmail).toLowerCase()
-      );
-      const quote = computeLoadQuote({ ...body, role, posterUser, carrierUser });
+      const quote = computeLoadQuote({ ...body, role, posterUser });
       return sendJson(res, 200, { quote });
     }
 
@@ -421,13 +492,13 @@ const server = http.createServer(async (req, res) => {
       }
 
       const newUser = {
-        name: String(body.name || 'TruckGo Member').trim(),
+        name: String(body.name || 'ZORVIKO Member').trim(),
         companyName: String(body.companyName || 'Logistics Partner').trim(),
         phone: String(body.phone || '').trim(),
         email,
         role,
         verificationStatus: 'AUTO_VERIFIED',
-        referralCode: `TG-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        referralCode: `ZV-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
         subscriptionFee: state.isLaunched ? 0 : cfg.subscriptionFee,
         subscriptionActive: false,
         freeMonthsRemaining: 0,
@@ -521,7 +592,7 @@ const server = http.createServer(async (req, res) => {
         posterUser.zeroCommissionLoadsRemaining -= 1;
       }
 
-      const loadCode = `TG-${Math.floor(100000 + Math.random() * 900000)}`;
+      const loadCode = `ZV-${Math.floor(100000 + Math.random() * 900000)}`;
       const pDate = String(body.pickupDate || '').trim();
       const monthKey = pDate ? pDate.slice(0, 7) : new Date().toISOString().slice(0, 7);
 
@@ -543,12 +614,13 @@ const server = http.createServer(async (req, res) => {
         miles: quote.miles,
         kilometers: quote.kilometers,
         fuelPricePerGal: quote.fuelPricePerGal,
+        perMileRate: quote.perMileRate,
         freightRateAmount: quote.freightRateAmount,
         commissionPercent: quote.commissionPercent,
         commissionAmount: quote.commissionAmount,
         totalRateAmount: quote.totalRateAmount,
-        carrierPlatformFee: quote.carrierPlatformFee,
         carrierNetPayout: quote.carrierNetPayout,
+        rateMessage: quote.rateMessage,
         status: 'NEW',
         driverRestMode: false,
         trackingCity: String(body.origin).trim(),
@@ -580,7 +652,6 @@ const server = http.createServer(async (req, res) => {
 
       const carrierEmail = String(body.acceptedByEmail || '').trim().toLowerCase();
       const carrierUser = state.users.find((u) => u.email === carrierEmail);
-      const feeFree = isTruckOwnerFeeFree(carrierUser);
       const driverPhone = String(body.driverPhone || (carrierUser && carrierUser.phone) || '').trim();
       if (!driverPhone) {
         return sendJson(res, 400, { error: 'Driver phone number is required so it is sent when order is accepted.' });
@@ -589,11 +660,10 @@ const server = http.createServer(async (req, res) => {
       load.status = 'ACTIVE';
       load.acceptedByCompany = String(body.acceptedByCompany || (carrierUser && carrierUser.companyName) || 'Carrier Fleet').trim();
       load.acceptedByEmail = carrierEmail;
-      load.acceptedTruckUnit = String(body.truckUnit || 'TG-1023').trim();
+      load.acceptedTruckUnit = String(body.truckUnit || 'ZV-1023').trim();
       load.acceptedDriverName = String(body.driverName || (carrierUser && carrierUser.name) || 'Assigned Driver').trim();
       load.acceptedDriverPhone = driverPhone;
-      load.carrierPlatformFee = feeFree ? 0 : load.carrierPlatformFee;
-      load.carrierNetPayout = Number(Math.max(0, load.freightRateAmount - load.carrierPlatformFee).toFixed(2));
+      load.carrierNetPayout = load.freightRateAmount;
 
       addNotification(
         `Order Accepted • Driver Phone Sent (${load.loadCode})`,
@@ -690,6 +760,12 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (req.method === 'GET' && pathname === '/zorviko-media.css') {
+      const primary = path.join(PUBLIC_DIR, 'zorviko-media.css');
+      const fallback = path.join(PUBLIC_DIR, 'truckgo-media.css');
+      return serveStaticFile(res, fs.existsSync(primary) ? primary : fallback);
+    }
+
     const routeMap = {
       '/': 'index.html',
       '/index.html': 'index.html',
@@ -710,5 +786,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`TruckGo server running on http://localhost:${PORT}`);
+  console.log(`${BRAND_NAME} server running on http://localhost:${PORT}`);
 });
