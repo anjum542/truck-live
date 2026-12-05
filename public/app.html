@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TruckGo Mobile — Smarter Logistics. Stronger Connections.</title>
+  <title>ZORVIKO Mobile — Move • Connect • Grow</title>
   <style>
     :root {
       --bg-main: #070e1d; --bg-card: #0e182d; --bg-soft: #13213d; --bg-input: #172645;
@@ -49,14 +49,14 @@
 </head>
 <body>
   <div class="phone-wrap">
-    <div class="tg-hero" style="padding:12px 14px;margin-bottom:12px;">
-      <img src="/blue-truck-bg.png" alt="Blue Truck Background" class="tg-bg-truck" style="width:190px;height:64px;right:6px;bottom:-4px;" />
-      <div class="tg-hero-inner">
-        <div class="tg-brand" style="gap:10px;">
-          <img src="/truckgo-logo.png" alt="TruckGo Logo" class="tg-logo-img" style="width:52px;height:52px;border-radius:12px;" />
+    <div class="zv-hero" style="padding:12px 14px;margin-bottom:12px;">
+      <img src="/blue-truck-bg.png" alt="ZORVIKO Digital Blue Truck" class="zv-bg-truck" style="width:190px;height:64px;right:6px;bottom:-4px;" />
+      <div class="zv-hero-inner">
+        <div class="zv-brand" style="gap:10px;">
+          <img src="/zorviko-logo.png" alt="ZORVIKO Logo" class="zv-logo-img" style="width:52px;height:52px;border-radius:12px;" />
           <div>
-            <div class="tg-wordmark" style="font-size:22px;">Truck<span>Go</span></div>
-            <div class="tg-tagline" style="font-size:10px;">Smarter Logistics. Stronger Connections.</div>
+            <div class="zv-wordmark" style="font-size:22px;">ZOR<span>VIKO</span></div>
+            <div class="zv-tagline" style="font-size:10px;">Move • Connect • Grow</div>
           </div>
         </div>
         <a href="/index.html" style="font-size:11px;font-weight:bold;color:#fdba74;text-decoration:none;background:#3b1c08;border:1px solid var(--orange);padding:6px 9px;border-radius:8px;white-space:nowrap;">Desktop Web</a>
@@ -70,19 +70,22 @@
         <div class="status-pill">● Active Load</div>
         <div id="heroRouteTitle" class="route-title">No Active Load Yet</div>
         <div id="heroCargoPickup" class="meta-line">Cargo Item: — • Pickup: —</div>
-        <div id="heroMetrics" class="meta-line">0 Miles • $3.62/gal • Rate: $0.00</div>
-        <button type="button" onclick="openTab('LOADS')">View Load Details &gt;</button>
+        <div id="heroMetrics" class="meta-line">0 Miles • $3.90/gal • Rate: $0.00</div>
+        <div class="grid-2" style="margin-top:8px;">
+          <button type="button" class="btn-blue" onclick="openTab('LOADS')" style="margin:0;">Find Loads</button>
+          <button type="button" onclick="openTab('LOADS')" style="margin:0;">Post Load</button>
+        </div>
       </div>
 
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <b style="font-size:14px;">📡 Live GPS Tracking</b>
+          <b style="font-size:14px;">📡 Real-Time GPS Tracking</b>
           <span id="gpsBadge" class="tag tag-ok" style="margin:0;">● On Track</span>
         </div>
         <div class="map-box">
           <span>📍 Pickup</span>
           <div class="gps-line"></div>
-          <span class="tg-truck-right" style="font-size:18px;">🚛</span>
+          <span class="zv-truck-right" style="font-size:18px;">🚛</span>
           <div class="gps-line"></div>
           <span>🏁 Delivery</span>
         </div>
@@ -96,7 +99,7 @@
 
     <div id="tabLoads" class="hidden">
       <div class="card">
-        <h3 style="margin:0 0 8px 0;">Available &amp; Active Loads</h3>
+        <h3 style="margin:0 0 8px 0;">Live Loads Near You</h3>
         <input id="mobSearch" placeholder="Search Cargo (Meat, Rice) or City..." oninput="renderMobileLoads()" />
         <div id="mobLoadsList"></div>
       </div>
@@ -143,7 +146,7 @@
       <div class="card">
         <h3 style="margin:0 0 8px 0;">Driver / Carrier Acceptance Details</h3>
         <input id="mAccCompany" placeholder="Carrier / Company" />
-        <input id="mAccTruck" placeholder="Truck # (e.g. TG-1023)" />
+        <input id="mAccTruck" placeholder="Truck # (e.g. ZV-1023)" />
         <input id="mAccDriver" placeholder="Driver Name" />
         <input id="mAccPhone" placeholder="Driver Phone Number (Sent on Accept)" required />
         <label style="display:flex;align-items:center;font-size:12px;">
@@ -153,6 +156,8 @@
         <div id="mobProfileRoleOffer" style="font-size:11px;color:#fdba74;margin-top:8px;"></div>
       </div>
     </div>
+
+    <div class="zv-footer-slogan" style="font-size:16px;">Move More. <span>Earn More.</span></div>
   </div>
 
   <div class="bottom-nav">
@@ -220,13 +225,13 @@
       if (!l) {
         document.getElementById('heroRouteTitle').textContent = 'No Active Load Yet';
         document.getElementById('heroCargoPickup').textContent = 'Cargo Item: — • Pickup: —';
-        document.getElementById('heroMetrics').textContent = '0 Miles • $3.62/gal • Rate: $0.00';
+        document.getElementById('heroMetrics').textContent = '0 Miles • $3.90/gal • Rate: $0.00';
         document.getElementById('gpsStatusText').textContent = 'Status: Waiting for active shipment';
         return;
       }
       document.getElementById('heroRouteTitle').textContent = `${l.origin} → ${l.destination}`;
       document.getElementById('heroCargoPickup').textContent = `Cargo Item: ${getCargo(l)} • ${getPickup(l)}`;
-      document.getElementById('heroMetrics').textContent = `${l.miles || 0} Miles • $${Number(l.fuelPricePerGal || 3.62).toFixed(2)}/gal • Rate: $${getDriverRate(l)}`;
+      document.getElementById('heroMetrics').textContent = `${l.miles || 0} Miles • $${Number(l.fuelPricePerGal || 3.90).toFixed(2)}/gal • Rate: $${getDriverRate(l)}`;
 
       const isRest = Boolean(l.driverRestMode);
       const badge = document.getElementById('gpsBadge');
@@ -253,7 +258,7 @@
                 ${l.acceptedDriverPhone ? `<br/>Driver Phone Sent: <b>${l.acceptedDriverPhone}</b>` : ''}
               </div>
               <div class="grid-2" style="margin-top:8px;">
-                ${l.status === 'NEW' ? `<button type="button" onclick="acceptMobLoad('${l.loadCode}')" style="margin:0;background:#059669;">Accept Load</button>` : `<button type="button" class="btn-blue" onclick="completeMobLoad('${l.loadCode}')" style="margin:0;">Complete</button>`}
+                ${l.status === 'NEW' ? `<button type="button" onclick="acceptMobLoad('${l.loadCode}')" style="margin:0;background:#059669;">Accept</button>` : `<button type="button" class="btn-blue" onclick="completeMobLoad('${l.loadCode}')" style="margin:0;">Complete</button>`}
                 <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="display:flex;align-items:center;justify-content:center;background:#17356e;color:#fff;border-radius:9px;font-size:12px;font-weight:bold;text-decoration:none;">Receipt</a>
               </div>
             </div>
@@ -270,7 +275,7 @@
               <div class="map-box" style="padding:10px;margin:8px 0;">
                 <span>📍 ${l.origin}</span>
                 <div class="gps-line"></div>
-                <span class="tg-truck-right" style="font-size:18px;">🚛</span>
+                <span class="zv-truck-right" style="font-size:18px;">🚛</span>
                 <div class="gps-line"></div>
                 <span>🏁 ${l.destination}</span>
               </div>
@@ -318,7 +323,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           acceptedByCompany: document.getElementById('mAccCompany').value || 'Carrier Fleet',
-          truckUnit: document.getElementById('mAccTruck').value || 'TG-1023',
+          truckUnit: document.getElementById('mAccTruck').value || 'ZV-1023',
           driverName: document.getElementById('mAccDriver').value || 'Driver',
           driverPhone: phoneVal,
           agreed: true,
@@ -364,6 +369,6 @@
     loadData();
   </script>
 
-  <link rel="stylesheet" href="/truckgo-media.css" />
+  <link rel="stylesheet" href="/zorviko-media.css" />
 </body>
 </html>
