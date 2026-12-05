@@ -29,7 +29,9 @@
     }
     .wrap { max-width: 1280px; margin: 0 auto; }
     .hero-header {
-      background: linear-gradient(120deg, #071633 0%, #0b2a66 55%, #070e1d 100%);
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(120deg, rgba(7, 22, 51, 0.96) 0%, rgba(11, 42, 102, 0.92) 55%, rgba(7, 14, 29, 0.96) 100%);
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 16px 20px;
@@ -40,6 +42,18 @@
       flex-wrap: wrap;
       gap: 14px;
     }
+    /* Long 3D Blue Truck silhouette in background */
+    .bg-truck-3d {
+      position: absolute;
+      right: 18px;
+      bottom: -8px;
+      width: 390px;
+      height: 118px;
+      opacity: 0.24;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .hero-content { position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; width: 100%; }
     .brand-lockup { display: flex; align-items: center; gap: 14px; }
     .logo-wordmark { font-size: 28px; font-weight: 800; font-style: italic; color: #ffffff; line-height: 1; }
     .logo-wordmark span { color: var(--orange); }
@@ -188,40 +202,64 @@
     <div id="launchBanner" class="card hold" style="padding:10px 14px;"><b>Launch Mode Status:</b> Checking...</div>
 
     <div class="hero-header">
-      <div class="brand-lockup">
-        <svg width="60" height="60" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="tgBadgeGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#1464ff"/>
-              <stop offset="55%" stop-color="#093899"/>
-              <stop offset="100%" stop-color="#051c4d"/>
-            </linearGradient>
-          </defs>
-          <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#tgBadgeGrad)" stroke="#e2e8f0" stroke-width="2.2"/>
-          <path d="M10 26C19 14 35 12 45 18" stroke="#f97316" stroke-width="3.4" stroke-linecap="round"/>
-          <path d="M51 7C47.1 7 44 10.1 44 14C44 19.3 51 26.5 51 26.5C51 26.5 58 19.3 58 14C58 10.1 54.9 7 51 7ZM51 16.8C49.5 16.8 48.3 15.6 48.3 14.1C48.3 12.6 49.5 11.4 51 11.4C52.5 11.4 53.7 12.6 53.7 14.1C53.7 15.6 52.5 16.8 51 16.8Z" fill="#f97316"/>
-          <path d="M7 39L24 27L42 29L42 44L7 44Z" fill="#e2e8f0" opacity="0.55"/>
-          <path d="M23 26.5C23 25.4 23.9 24.5 25 24.5H39.5C41.2 24.5 42.5 25.8 42.5 27.5V43H23V26.5Z" fill="#ffffff"/>
-          <path d="M42.5 29H48.2C49.5 29 50.6 29.7 51.2 30.8L54.8 36.2C55.3 37 55.5 37.9 55.5 38.8V42.5C55.5 43.3 54.8 44 54 44H42.5V29Z" fill="#ffffff"/>
-          <path d="M44.5 31H48.2L51.5 35.5H44.5V31Z" fill="#0b368a"/>
-          <rect x="45" y="37" width="8.5" height="3.2" rx="1" fill="#0f295e"/>
-          <circle cx="28.5" cy="44.5" r="4.8" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-          <circle cx="28.5" cy="44.5" r="1.6" fill="#cbd5e1"/>
-          <circle cx="38.5" cy="44.5" r="4.8" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-          <circle cx="38.5" cy="44.5" r="1.6" fill="#cbd5e1"/>
-          <circle cx="50.5" cy="44.5" r="4.8" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
-          <circle cx="50.5" cy="44.5" r="1.6" fill="#cbd5e1"/>
-        </svg>
-        <div>
-          <div class="logo-wordmark">Truck<span>Go</span></div>
-          <div class="logo-tagline">Smarter Logistics. Stronger Connections.</div>
-        </div>
-      </div>
+      <!-- Background 3D Long Blue Semi-Truck -->
+      <svg class="bg-truck-3d" viewBox="0 0 420 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 24L295 16L310 86L12 92Z" fill="#1d4ed8"/>
+        <path d="M18 28L290 21L302 80L18 86Z" fill="#2563eb"/>
+        <path d="M310 42H366L398 68V92H310V42Z" fill="#3b82f6"/>
+        <path d="M318 48H358L382 67H318V48Z" fill="#0f172a"/>
+        <circle cx="72" cy="94" r="16" fill="#070e1d" stroke="#93c5fd" stroke-width="4"/>
+        <circle cx="118" cy="94" r="16" fill="#070e1d" stroke="#93c5fd" stroke-width="4"/>
+        <circle cx="242" cy="94" r="16" fill="#070e1d" stroke="#93c5fd" stroke-width="4"/>
+        <circle cx="358" cy="94" r="16" fill="#070e1d" stroke="#93c5fd" stroke-width="4"/>
+      </svg>
 
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <a href="/app.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">📱 Mobile App</a>
-        <a href="/receipt.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">🧾 Receipts</a>
-        <a href="/admin.html" style="background:#3b1c08;color:#fdba74;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--orange);">Admin Control Room →</a>
+      <div class="hero-content">
+        <div class="brand-lockup">
+          <!-- Long 3D Semi-Truck Logo -->
+          <svg width="72" height="64" viewBox="0 0 88 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="tgLong3dBg" x1="0" y1="0" x2="88" y2="72" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#1b74ff"/>
+                <stop offset="55%" stop-color="#093899"/>
+                <stop offset="100%" stop-color="#041947"/>
+              </linearGradient>
+              <linearGradient id="tgLong3dTruck" x1="6" y1="24" x2="80" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="100%" stop-color="#cbd5e1"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="84" height="68" rx="16" fill="url(#tgLong3dBg)" stroke="#e2e8f0" stroke-width="2.2"/>
+            <path d="M8 28C22 12 46 10 62 18" stroke="#f97316" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M71 6C66.8 6 63.5 9.4 63.5 13.5C63.5 19.2 71 27 71 27C71 27 78.5 19.2 78.5 13.5C78.5 9.4 75.2 6 71 6ZM71 16.5C69.3 16.5 68 15.2 68 13.5C68 11.8 69.3 10.5 71 10.5C72.7 10.5 74 11.8 74 13.5C74 15.2 72.7 16.5 71 16.5Z" fill="#f97316"/>
+            <!-- Long 3D Trailer -->
+            <path d="M8 28L52 24L55 48L8 50Z" fill="url(#tgLong3dTruck)"/>
+            <path d="M11 30L49 27L51 45L11 47Z" fill="#f8fafc"/>
+            <line x1="20" y1="29" x2="22" y2="46" stroke="#94a3b8" stroke-width="1.2"/>
+            <line x1="30" y1="28" x2="32" y2="46" stroke="#94a3b8" stroke-width="1.2"/>
+            <line x1="40" y1="27.5" x2="42" y2="45.5" stroke="#94a3b8" stroke-width="1.2"/>
+            <!-- Long 3D Aerodynamic Tractor Cab -->
+            <path d="M54 32H65L76 42V50H54V32Z" fill="url(#tgLong3dTruck)"/>
+            <path d="M56 34.5H64.5L71.5 41H56V34.5Z" fill="#092d73"/>
+            <path d="M66 35L73.5 41.5H66V35Z" fill="#1d4ed8"/>
+            <rect x="56.5" y="43" width="16" height="3.2" rx="1" fill="#0f295e"/>
+            <!-- Wheels -->
+            <circle cx="18" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+            <circle cx="29" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+            <circle cx="46" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+            <circle cx="67" cy="51.5" r="5" fill="#070e1d" stroke="#ffffff" stroke-width="2"/>
+          </svg>
+          <div>
+            <div class="logo-wordmark">Truck<span>Go</span></div>
+            <div class="logo-tagline">Smarter Logistics. Stronger Connections.</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <a href="/app.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">📱 Mobile App</a>
+          <a href="/receipt.html" style="background:#132852;color:#93c5fd;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">🧾 Receipts</a>
+          <a href="/admin.html" style="background:#3b1c08;color:#fdba74;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--orange);">Admin Control Room →</a>
+        </div>
       </div>
     </div>
 
@@ -244,7 +282,7 @@
       </div>
     </div>
 
-    <!-- Role-Specific Offer Only (Other roles' offers remain hidden) -->
+    <!-- Strictly Role-Specific Offer Only -->
     <div id="roleOfferBox" class="offer-banner"></div>
 
     <div class="stats-4">
@@ -273,7 +311,7 @@
         <div class="stat-icon">🕒</div>
         <div>
           <div class="stat-val" style="color:var(--ok);">98%</div>
-          <div class="stat-lbl">On-Time</div>
+          <div class="stat-lbl">On-Time Delivery</div>
         </div>
       </div>
     </div>
@@ -382,13 +420,14 @@
 
           <hr style="border-color:var(--border);margin:14px 0;"/>
           <h4 style="margin:0 0 8px 0;">Carrier / Driver Acceptance Details</h4>
+          <small style="display:block;color:var(--muted);margin-bottom:8px;">When an order is accepted, the Driver Phone Number is sent and attached to the load.</small>
           <input id="acceptCompany" placeholder="Carrier / Company Name" />
           <input id="acceptTruck" placeholder="Truck # (e.g. TG-1023)" />
           <input id="acceptDriver" placeholder="Driver Name" />
-          <input id="acceptPhone" placeholder="Driver Phone" />
+          <input id="acceptPhone" placeholder="Driver Phone Number (Sent on Accept)" required />
           <label style="display:flex;align-items:center;font-size:12px;">
             <input id="acceptAgreeTick" type="checkbox" />
-            <span>Agree &amp; share Truck + Driver details on acceptance.</span>
+            <span>Agree &amp; send Driver Phone + Truck + Driver details on acceptance.</span>
           </label>
         </div>
 
@@ -412,20 +451,8 @@
     </div>
 
     <div id="secTracking" class="card hidden">
-      <h3 style="margin-top:0;">Active Shipment Tracking &amp; Dispatch Messages</h3>
+      <h3 style="margin-top:0;">Active Shipment Tracking &amp; Accepted Driver Phone</h3>
       <div id="activeTrackingList"></div>
-      <hr style="border-color:var(--border);margin:14px 0;"/>
-      <div class="grid-2">
-        <div>
-          <h4 style="margin-top:0;">Send Load Message</h4>
-          <input id="msgLoadCode" placeholder="Load Code (e.g. TG-784562)" />
-          <input id="msgSender" placeholder="Your Name" />
-          <textarea id="msgText" rows="2" placeholder="Message..."></textarea>
-          <button type="button" onclick="sendMessage()">Send Message</button>
-          <button type="button" class="btn-blue" onclick="loadMessages()">Load Messages</button>
-        </div>
-        <div id="msgBox"></div>
-      </div>
     </div>
 
     <div id="secPayments" class="card hidden">
@@ -436,7 +463,7 @@
     <div id="secProfile" class="card hidden">
       <div class="grid-2">
         <div>
-          <h3 style="margin-top:0;">Account Sign Up / Sign In</h3>
+          <h3 style="margin-top:0;">Account Sign Up / Sign In (Auto Document Verification)</h3>
           <div style="display:flex;gap:8px;margin-bottom:8px;">
             <button type="button" onclick="setAuthMode('SIGNUP')" style="margin:0;">Sign Up</button>
             <button type="button" class="btn-blue" onclick="setAuthMode('LOGIN')" style="margin:0;">Sign In</button>
@@ -445,6 +472,7 @@
             <div id="signupFields">
               <input id="authName" placeholder="Full Name" />
               <input id="authCompany" placeholder="Company Name" />
+              <input id="authPhone" placeholder="Phone Number (for Driver / Carrier)" />
             </div>
             <input id="authEmail" type="email" placeholder="Email Address" required />
             <input id="authPass" type="password" placeholder="Password (optional)" />
@@ -455,13 +483,11 @@
                 <option value="TRUCK_OWNER">Truck Owner ($49 Pre-Launch Sub)</option>
                 <option value="DRIVER">Driver ($0 Sub • $10k Leaderboard)</option>
               </select>
-              <input id="authDocsInput" placeholder="Verification Document(s)" />
+              <input id="authDocsInput" placeholder="Document ID / License / Authority (Auto-Verified)" />
               <input id="authRefCode" placeholder="Referral Code (if referred before launch)" />
             </div>
-            <div style="font-size:11px;color:#fdba74;margin-bottom:8px;">
-              One-time pre-launch subscription only (Shipper $99, Broker $79, Truck Owner $49). All subscription fees are non-refundable once activated. Offers run for 3 months after launch (LIVE); then normal system applies.
-            </div>
-            <button type="submit">Continue</button>
+            <div id="activeRolePolicyNote" style="font-size:11px;color:#fdba74;margin-bottom:8px;"></div>
+            <button type="submit">Continue (Auto-Verify)</button>
           </form>
           <div id="authMsg" style="font-size:13px;"></div>
 
@@ -473,7 +499,7 @@
           <div id="cardMsg" style="font-size:12px;margin-top:4px;"></div>
         </div>
 
-        <div>
+        <div id="fleetSectionCard">
           <h3 style="margin-top:0;">Fleet Trucks (Truck Owner $49 Sub: $0 Load Fee for 3 Months)</h3>
           <form id="truckForm">
             <input id="truckCompany" placeholder="Company Name" required />
@@ -481,6 +507,7 @@
             <input id="truckUnit" placeholder="Truck # (e.g. TG-1023)" required />
             <select id="truckEquip"></select>
             <input id="truckDriver" placeholder="Driver Name" required />
+            <input id="truckDriverPhone" placeholder="Driver Phone Number" required />
             <button type="submit">Add Truck</button>
           </form>
           <div id="fleetList"></div>
@@ -508,8 +535,11 @@
 
     function renderRoleOffer() {
       const box = document.getElementById('roleOfferBox');
+      const note = document.getElementById('activeRolePolicyNote');
+
       if (isLaunchedState && !promoActiveState) {
         box.innerHTML = '<b>Normal System Active:</b> 3-month post-launch promotional window ended — normal system runs without offers.';
+        if (note) note.textContent = 'Normal system active.';
         return;
       }
 
@@ -524,7 +554,16 @@
         DRIVER: `<b>Driver Offer ($10,000 Leaderboard):</b> Registrations must be completed <b>before launch</b>. Top 3: <b>1st = $5,000</b>, <b>2nd = $3,000</b>, <b>3rd = $2,000</b>. ${timing} Non-refundable subscription terms apply where relevant.`,
       };
 
+      const roleNotes = {
+        SHIPPER: 'Shipper one-time pre-launch subscription is $99 (non-refundable once activated). Documents are auto-verified.',
+        BROKER: 'Broker one-time pre-launch subscription is $79 (non-refundable once activated). Documents are auto-verified.',
+        TRUCK_OWNER: 'Truck Owner one-time pre-launch subscription is $49 (non-refundable once activated) for $0 load fee for 3 months.',
+        DRIVER: 'Driver registrations for the $10,000 leaderboard (1st: $5,000, 2nd: $3,000, 3rd: $2,000) apply before launch.',
+      };
+
       box.innerHTML = offers[activePortal] || offers.SHIPPER;
+      if (note) note.textContent = roleNotes[activePortal] || roleNotes.SHIPPER;
+
       const fee = ROLE_FEES[activePortal] ?? 0;
       document.getElementById('cardHeading').textContent = `One-Time Pre-Launch Subscription ($${fee} — Card)`;
     }
@@ -640,6 +679,10 @@
         ? `$${Number(l.carrierNetPayout).toFixed(2)} Net`
         : `$${Number(l.freightRateAmount).toFixed(2)} Freight • $${Number(l.totalRateAmount).toFixed(2)} Total`;
 
+      const phoneBadge = l.acceptedDriverPhone
+        ? `<span class="tag tag-ok">Driver Phone: ${l.acceptedDriverPhone}</span>`
+        : '';
+
       return `
         <div class="load-row">
           <div>
@@ -647,10 +690,12 @@
               <span class="tag">${l.loadCode}</span>
               <span class="tag tag-orange">Cargo: ${getCargoLabel(l)}</span>
               <span class="tag tag-ok">${getPickupDisplay(l)}</span>
+              ${phoneBadge}
             </div>
             <div style="font-size:16px;font-weight:bold;">${l.origin} (Pickup) → ${l.destination} (Delivery)</div>
             <div style="font-size:13px;color:var(--muted);margin-top:3px;">
               ${l.miles} Miles (${l.kilometers} km) • <b>${rateDisplay}</b> • ${l.equipmentType} • ${l.loadMode}
+              ${l.acceptedDriverName ? ` • Driver: <b>${l.acceptedDriverName}</b> (${l.acceptedDriverPhone || 'N/A'})` : ''}
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -676,7 +721,8 @@
             <div class="load-row">
               <div>
                 <b>${l.loadCode}</b> • <span class="tag tag-orange">${getCargoLabel(l)}</span> • <span class="tag tag-ok">${getPickupDisplay(l)}</span><br/>
-                ${l.origin} → ${l.destination} • Tracking: <b>${l.driverRestMode ? 'REST MODE' : (l.trackingCity || l.origin)}</b>
+                ${l.origin} → ${l.destination} • Tracking: <b>${l.driverRestMode ? 'REST MODE' : (l.trackingCity || l.origin)}</b><br/>
+                <small>Driver: <b>${l.acceptedDriverName || 'Assigned'}</b> • Phone Sent: <b>${l.acceptedDriverPhone || 'Pending Acceptance'}</b></small>
               </div>
               <div>
                 <button type="button" class="btn-inline btn-blue" onclick="pingLocation('${l.loadCode}')">Update City</button>
@@ -691,6 +737,7 @@
               <div>
                 <b>${l.loadCode}</b> • Cargo: <b>${getCargoLabel(l)}</b> • ${getPickupDisplay(l)}<br/>
                 ${l.origin} → ${l.destination} • Total: <b>$${Number(l.totalRateAmount).toFixed(2)}</b> (${l.status})
+                ${l.acceptedDriverPhone ? ` • Driver Phone: <b>${l.acceptedDriverPhone}</b>` : ''}
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}&doc=FREIGHT" target="_blank" style="background:var(--orange);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;font-weight:bold;text-decoration:none;">Freight Receipt</a>
@@ -705,7 +752,7 @@
         ? allTrucks.map(t => `
             <div class="load-row">
               <div>
-                <b>${t.truckUnit}</b> (${t.equipmentType}) • Driver: <b>${t.driverName}</b>
+                <b>${t.truckUnit}</b> (${t.equipmentType}) • Driver: <b>${t.driverName}</b> (${t.driverPhone || 'Phone on file'})
                 ${t.feeFree3Months ? '<span class="tag tag-ok">$0 Fee (3 Mos)</span>' : ''}
               </div>
             </div>
@@ -801,6 +848,11 @@
         alert('Please tick the Agree checkbox in Quick Actions first.');
         return;
       }
+      const phoneVal = document.getElementById('acceptPhone').value.trim() || (loggedInUser && loggedInUser.phone) || '';
+      if (!phoneVal) {
+        alert('Please enter Driver Phone Number so it is sent when the order is accepted.');
+        return;
+      }
       const res = await fetch(`/api/loads/${loadCode}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -809,7 +861,7 @@
           acceptedByEmail: loggedInUser ? loggedInUser.email : '',
           truckUnit: document.getElementById('acceptTruck').value,
           driverName: document.getElementById('acceptDriver').value,
-          driverPhone: document.getElementById('acceptPhone').value,
+          driverPhone: phoneVal,
           agreed: true,
         }),
       });
@@ -846,6 +898,7 @@
           mode: authMode,
           name: document.getElementById('authName').value,
           companyName: document.getElementById('authCompany').value,
+          phone: document.getElementById('authPhone').value,
           email: document.getElementById('authEmail').value,
           password: document.getElementById('authPass').value,
           role: document.getElementById('authRole').value,
@@ -861,6 +914,7 @@
       document.getElementById('loadEmail').value = loggedInUser.email;
       document.getElementById('loadCompany').value = loggedInUser.companyName || '';
       document.getElementById('cardEmail').value = loggedInUser.email;
+      if (loggedInUser.phone) document.getElementById('acceptPhone').value = loggedInUser.phone;
       if (loggedInUser.role === 'TRUCK_OWNER') {
         document.getElementById('truckEmail').value = loggedInUser.email;
         document.getElementById('truckCompany').value = loggedInUser.companyName || '';
@@ -894,6 +948,7 @@
           truckUnit: document.getElementById('truckUnit').value,
           equipmentType: document.getElementById('truckEquip').value,
           driverName: document.getElementById('truckDriver').value,
+          driverPhone: document.getElementById('truckDriverPhone').value,
         }),
       });
       const out = await res.json();
@@ -902,30 +957,6 @@
       e.target.reset();
       loadOverview();
     });
-
-    async function sendMessage() {
-      const res = await fetch('/api/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          loadCode: document.getElementById('msgLoadCode').value,
-          senderName: document.getElementById('msgSender').value || 'User',
-          senderRole: activePortal,
-          messageText: document.getElementById('msgText').value,
-        }),
-      });
-      if (res.ok) { document.getElementById('msgText').value = ''; loadMessages(); }
-    }
-
-    async function loadMessages() {
-      const code = document.getElementById('msgLoadCode').value.trim();
-      if (!code) return;
-      const res = await fetch(`/api/messages/${encodeURIComponent(code)}`);
-      const out = await res.json();
-      document.getElementById('msgBox').innerHTML = (out.messages && out.messages.length)
-        ? out.messages.map(m => `<div class="load-row"><div><b>${m.senderName}</b>: ${m.messageText}</div></div>`).join('')
-        : '<small style="color:var(--muted);">No messages.</small>';
-    }
 
     loadOverview();
   </script>
