@@ -503,7 +503,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/loads') {
       const body = await parseJsonBody(req);
       if (!body.agreed) {
-        return sendJson(res, 400, { error: 'Please agree to the Freight Rate, Commission, and Total Amount.' });
+        return sendJson(res, 400, { error: 'Please agree to the Load Rate, Commission, and Total Amount.' });
       }
       const role = ROLE_CONFIG[body.postedByRole] ? body.postedByRole : 'SHIPPER';
       const posterEmail = String(body.postedByEmail || '').trim().toLowerCase();
