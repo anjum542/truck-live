@@ -70,6 +70,7 @@
         <div class="status-pill">● Active Load</div>
         <div id="heroRouteTitle" class="route-title">No Active Load Yet</div>
         <div id="heroCargoPickup" class="meta-line">Cargo Item: — • Pickup: —</div>
+        <div id="heroTruckSpecs" class="meta-line">Truck Required: — • Weight: —</div>
         <div id="heroMetrics" class="meta-line">0 Miles • $3.90/gal • Rate: $0.00</div>
         <div class="grid-2" style="margin-top:8px;">
           <button type="button" class="btn-blue" onclick="openTab('LOADS')" style="margin:0;">Find Loads</button>
@@ -100,7 +101,10 @@
     <div id="tabLoads" class="hidden">
       <div class="card">
         <h3 style="margin:0 0 8px 0;">Live Loads Near You</h3>
-        <input id="mobSearch" placeholder="Search Cargo (Meat, Rice) or City..." oninput="renderMobileLoads()" />
+        <input id="mobSearch" placeholder="Search Cargo (Meat, Rice), Truck Size or City..." oninput="renderMobileLoads()" />
+        <select id="mobTruckFilter" onchange="renderMobileLoads()">
+          <option value="">All Truck Sizes (Check Fit for My Truck)</option>
+        </select>
         <div id="mobLoadsList"></div>
       </div>
 
@@ -144,7 +148,11 @@
 
     <div id="tabProfile" class="hidden">
       <div class="card">
-        <h3 style="margin:0 0 8px 0;">Driver / Carrier Acceptance Details</h3>
+        <h3 style="margin:0 0 8px 0;">My Truck &amp; Acceptance Details</h3>
+        <label class="lbl" for="mMyTruckSize">My Truck Size (To match loads)</label>
+        <select id="mMyTruckSize" onchange="renderMobileLoads()">
+          <option value="">Not Set (Show All)</option>
+        </select>
         <input id="mAccCompany" placeholder="Carrier / Company" />
         <input id="mAccTruck" placeholder="Truck # (e.g. ZV-1023)" />
         <input id="mAccDriver" placeholder="Driver Name" />
@@ -176,6 +184,8 @@
     function getCargo(l) { return l.cargoItem || l.cargoType || l.commodity || 'General Freight'; }
     function getPickup(l) { return `Pickup: ${l.pickupDate || 'Date N/A'}${l.pickupTime ? ' • ' + l.pickupTime : ''}`; }
     function getDriverRate(l) { return Number(l.carrierNetPayout ?? l.freightRateAmount ?? 0).toFixed(2); }
+    function getWeightText(l) { return l.weightLbs ? `${Number(l.weightLbs).toLocaleString()} lbs` : 'Weight N/A'; }
+    function getTruckSize(l) { return l.equipmentType || '53 ft Dry Van'; }
 
     function openTab(t) {
       document.querySelectorAll('.b-tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
@@ -204,7 +214,14 @@
       }
 
       const sel = document.getElementById('mEquip');
-      if (!sel.innerHTML && sizes.length) sel.innerHTML = sizes.map(s => `<option value="${s}">${s}</option>`).join('');
+      const filterSel = document.getElementById('mobTruckFilter');
+      const myTruckSel = document.getElementById('mMyTruckSize');
+      if (!sel.innerHTML && sizes.length) {
+        const opts = sizes.map(s => `<option value="${s}">${s}</option>`).join('');
+        sel.innerHTML = opts;
+        filterSel.innerHTML = `<option value="">All Truck Sizes (Check Fit for My Truck)</option>` + opts;
+        myTruckSel.innerHTML = `<option value="">Not Set (Show All)</option>` + opts;
+      }
 
       const dInp = document.getElementById('mDate');
       const tInp = document.getElementById('mTime');
@@ -225,12 +242,14 @@
       if (!l) {
         document.getElementById('heroRouteTitle').textContent = 'No Active Load Yet';
         document.getElementById('heroCargoPickup').textContent = 'Cargo Item: — • Pickup: —';
+        document.getElementById('heroTruckSpecs').textContent = 'Truck Required: — • Weight: —';
         document.getElementById('heroMetrics').textContent = '0 Miles • $3.90/gal • Rate: $0.00';
         document.getElementById('gpsStatusText').textContent = 'Status: Waiting for active shipment';
         return;
       }
       document.getElementById('heroRouteTitle').textContent = `${l.origin} → ${l.destination}`;
       document.getElementById('heroCargoPickup').textContent = `Cargo Item: ${getCargo(l)} • ${getPickup(l)}`;
+      document.getElementById('heroTruckSpecs').textContent = `Truck Required: ${getTruckSize(l)} • Weight: ${getWeightText(l)}`;
       document.getElementById('heroMetrics').textContent = `${l.miles || 0} Miles • $${Number(l.fuelPricePerGal || 3.90).toFixed(2)}/gal • Rate: $${getDriverRate(l)}`;
 
       const isRest = Boolean(l.driverRestMode);
@@ -244,33 +263,55 @@
 
     function renderMobileLoads() {
       const q = (document.getElementById('mobSearch').value || '').toLowerCase().trim();
-      const list = allLoads.filter(l => !q || `${l.loadCode} ${getCargo(l)} ${l.origin} ${l.destination}`.toLowerCase().includes(q));
+      const selectedFilter = document.getElementById('mobTruckFilter').value;
+      const myTruck = document.getElementById('mMyTruckSize').value;
+      const effectiveFilter = selectedFilter || myTruck;
+
+      const list = allLoads.filter(l => {
+        const eq = getTruckSize(l);
+        const matchText = !q || `${l.loadCode} ${getCargo(l)} ${eq} ${l.origin} ${l.destination}`.toLowerCase().includes(q);
+        const matchEquip = !effectiveFilter || eq === effectiveFilter;
+        return matchText && matchEquip;
+      });
 
       document.getElementById('mobLoadsList').innerHTML = list.length
-        ? list.map(l => `
-            <div class="load-card">
-              <span class="tag">${l.loadCode}</span>
-              <span class="tag tag-orange">Cargo: ${getCargo(l)}</span>
-              <span class="tag tag-ok">${getPickup(l)}</span>
-              <div style="font-size:15px;font-weight:bold;margin-top:4px;">${l.origin} → ${l.destination}</div>
-              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
-                ${l.miles} mi • <b>Rate: $${getDriverRate(l)}</b>
-                ${l.acceptedDriverPhone ? `<br/>Driver Phone Sent: <b>${l.acceptedDriverPhone}</b>` : ''}
+        ? list.map(l => {
+            const eq = getTruckSize(l);
+            const fitBadge = myTruck
+              ? (eq === myTruck
+                  ? `<span class="tag tag-ok">Fits Your Truck (${myTruck})</span>`
+                  : `<span class="tag tag-orange">Needs ${eq}</span>`)
+              : '';
+
+            return `
+              <div class="load-card">
+                <span class="tag">${l.loadCode}</span>
+                <span class="tag tag-orange">Cargo: ${getCargo(l)}</span>
+                <span class="tag tag-ok">${getPickup(l)}</span>
+                ${fitBadge}
+                <div style="font-size:15px;font-weight:bold;margin-top:4px;">${l.origin} → ${l.destination}</div>
+                <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">
+                  🚚 Truck: <b>${eq}</b> • ⚖️ Weight: <b>${getWeightText(l)}</b>
+                </div>
+                <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                  ${l.miles} mi • <b>Rate: $${getDriverRate(l)}</b>
+                  ${l.acceptedDriverPhone ? `<br/>Driver Phone Sent: <b>${l.acceptedDriverPhone}</b>` : ''}
+                </div>
+                <div class="grid-2" style="margin-top:8px;">
+                  ${l.status === 'NEW' ? `<button type="button" onclick="acceptMobLoad('${l.loadCode}')" style="margin:0;background:#059669;">Accept</button>` : `<button type="button" class="btn-blue" onclick="completeMobLoad('${l.loadCode}')" style="margin:0;">Complete</button>`}
+                  <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="display:flex;align-items:center;justify-content:center;background:#17356e;color:#fff;border-radius:9px;font-size:12px;font-weight:bold;text-decoration:none;">Receipt</a>
+                </div>
               </div>
-              <div class="grid-2" style="margin-top:8px;">
-                ${l.status === 'NEW' ? `<button type="button" onclick="acceptMobLoad('${l.loadCode}')" style="margin:0;background:#059669;">Accept</button>` : `<button type="button" class="btn-blue" onclick="completeMobLoad('${l.loadCode}')" style="margin:0;">Complete</button>`}
-                <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="display:flex;align-items:center;justify-content:center;background:#17356e;color:#fff;border-radius:9px;font-size:12px;font-weight:bold;text-decoration:none;">Receipt</a>
-              </div>
-            </div>
-          `).join('')
-        : '<div style="color:var(--muted);font-size:12px;">No loads found.</div>';
+            `;
+          }).join('')
+        : '<div style="color:var(--muted);font-size:12px;">No loads match your truck or search.</div>';
 
       const active = allLoads.filter(l => l.status === 'ACTIVE');
       document.getElementById('mobTrackingList').innerHTML = active.length
         ? active.map(l => `
             <div class="load-card">
-              <b>${l.loadCode}</b> • <span class="tag tag-orange">${getCargo(l)}</span><br/>
-              <small>${getPickup(l)}</small><br/>
+              <b>${l.loadCode}</b> • <span class="tag tag-orange">${getCargo(l)}</span> • <span class="tag">${getTruckSize(l)}</span><br/>
+              <small>${getPickup(l)} • ${getWeightText(l)}</small><br/>
               <div>${l.origin} → ${l.destination}</div>
               <div class="map-box" style="padding:10px;margin:8px 0;">
                 <span>📍 ${l.origin}</span>
