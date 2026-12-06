@@ -510,6 +510,17 @@
             <div id="updDriverCompanyMsg" style="font-size:12px;margin-top:6px;"></div>
           </div>
 
+          <div class="card" id="stripeDemoCardBox">
+            <h3 style="margin-top:0;">💳 Stripe Card (Demo Mode)</h3>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">
+              Attach a test/demo card for your active portal. No real charge is processed in demo mode.
+            </div>
+            <input id="demoCardHolder" placeholder="Cardholder Full Name" />
+            <input id="demoCardNumber" placeholder="Demo Card # (e.g. 4242 •••• •••• 4242)" maxlength="19" />
+            <button type="button" class="btn-blue" onclick="saveDemoStripeCard()">Save Demo Card</button>
+            <div id="demoCardStatus" style="font-size:12px;margin-top:6px;color:var(--ok);">No demo card attached yet.</div>
+          </div>
+
           <div class="card">
             <h3 style="margin-top:0;">Alerts</h3>
             <div id="recentNotifsBox" style="font-size:13px;color:var(--muted);">No recent alerts.</div>
@@ -644,6 +655,40 @@
       syncPrivacyLockState();
       switchSection('DASHBOARD');
       await loadOverview();
+      await previewQuote();
+    }
+
+    async function saveDemoStripeCard() {
+      const statusEl = document.getElementById('demoCardStatus');
+      const emailVal = loggedInUser ? loggedInUser.email : '';
+      const holderVal = document.getElementById('demoCardHolder').value.trim();
+      const numVal = document.getElementById('demoCardNumber').value.trim();
+
+      if (!emailVal) {
+        statusEl.style.color = 'var(--danger)';
+        statusEl.textContent = 'Please log in to your portal first.';
+        return;
+      }
+
+      const res = await fetch('/api/stripe/demo-card', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailVal,
+          role: activePortal,
+          cardholderName: holderVal,
+          cardInput: numVal,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok) {
+        statusEl.style.color = 'var(--danger)';
+        statusEl.textContent = out.error || 'Could not save demo card.';
+        return;
+      }
+
+      statusEl.style.color = 'var(--ok)';
+      statusEl.textContent = `✅ ${out.card.cardholderName} • Demo Card •••• ${out.card.last4} (${out.card.role})`;
     }
 
     function syncPrivacyLockState() {
@@ -863,6 +908,16 @@
         data.notifications && data.notifications.length
           ? data.notifications.slice(0, 5).map((n) => `<div style="padding:6px 0;border-bottom:1px solid var(--border);"><b>${n.title}</b><br/><small>${n.detail}</small></div>`).join('')
           : 'No alerts.';
+
+      const cardStatusEl = document.getElementById('demoCardStatus');
+      if (data.demoCard) {
+        cardStatusEl.style.color = 'var(--ok)';
+        cardStatusEl.textContent = `✅ ${data.demoCard.cardholderName} • Demo Card •••• ${data.demoCard.last4} (${data.demoCard.role})`;
+      } else {
+        cardStatusEl.style.color = 'var(--muted)';
+        cardStatusEl.textContent = 'No demo card attached yet.';
+      }
+
       renderAllViews();
     }
 
