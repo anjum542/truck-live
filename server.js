@@ -2,7 +2,7 @@ const express = require('express');
 const path = require('path');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 8080;
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
@@ -34,6 +34,7 @@ const loads = [
     totalRateAmount: 1754.91,
     carrierNetPayout: 1640.1,
     status: 'NEW',
+    acceptedByEmail: '',
     acceptedDriverCompany: '',
     acceptedByCompany: '',
     acceptedDriverName: '',
@@ -46,7 +47,6 @@ const loads = [
 
 const trucks = [];
 const notifications = [];
-const supportTickets = [];
 
 const truckSizes = [
   '53 ft Dry Van',
@@ -56,13 +56,17 @@ const truckSizes = [
   'Box Truck (26 ft)',
 ];
 
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || '').trim().toLowerCase());
+}
+
 function computeQuote(origin, destination, role, weightLbs) {
   const cleanO = String(origin || '').trim();
   const cleanD = String(destination || '').trim();
   const baseHash = Math.abs(
     (cleanO + '|' + cleanD)
       .split('')
-      .reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 900 + 100, 17)
+      .reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) % 900) + 100, 17)
   );
   const miles = Math.max(120, Math.min(2800, baseHash));
   const kilometers = Math.round(miles * 1.60934);
@@ -104,26 +108,35 @@ app.post('/api/auth/account', (req, res) => {
 
   const normEmail = String(email || '').trim().toLowerCase();
   const normRole = String(role || 'SHIPPER').trim().toUpperCase();
+  const cleanPass = String(password || '').trim();
 
-  if (!normEmail || !normEmail.includes('@')) {
-    return res.status(400).json({ error: 'Valid email address is required.' });
+  if (!isValidEmail(normEmail)) {
+    return res.status(400).json({
+      error: 'Please enter a complete, valid email address (for example: name@example.com).',
+    });
   }
 
-  let existing = users.find(
+  if (!cleanPass || cleanPass.length < 4) {
+    return res.status(400).json({
+      error: 'Password is required (minimum 4 characters).',
+    });
+  }
+
+  const existing = users.find(
     (u) => u.email.toLowerCase() === normEmail && u.role === normRole
   );
 
   if (mode === 'LOGIN') {
     if (!existing) {
       return res.status(404).json({
-        error: `No ${normRole} account found for ${normEmail}. Please Sign Up first.`,
+        error: `No ${normRole} account found for ${normEmail}. Please click Sign Up first.`,
       });
     }
-    if (existing.password && password && existing.password !== password) {
-      return res.status(401).json({ error: 'Incorrect password.' });
+    if (existing.password !== cleanPass) {
+      return res.status(401).json({ error: 'Incorrect password for this account.' });
     }
     return res.json({
-      message: `Signed in to ${normRole} portal.`,
+      message: `Signed in to ${normRole}.`,
       user: {
         name: existing.name,
         companyName: existing.companyName,
@@ -137,24 +150,8 @@ app.post('/api/auth/account', (req, res) => {
   }
 
   if (existing) {
-    existing.name = String(name || existing.name || 'Account Holder').trim();
-    existing.companyName = String(companyName || existing.companyName || '').trim();
-    existing.phone = String(phone || existing.phone || '').trim();
-    existing.currentCity = String(currentCity || existing.currentCity || '').trim();
-    existing.preferredRoute = String(preferredRoute || existing.preferredRoute || '').trim();
-    if (password) existing.password = password;
-    if (docs) existing.docs = String(docs).trim();
-    return res.json({
-      message: `${normRole} account updated and verified.`,
-      user: {
-        name: existing.name,
-        companyName: existing.companyName,
-        phone: existing.phone,
-        email: existing.email,
-        role: existing.role,
-        docs: existing.docs,
-        docsVerified: true,
-      },
+    return res.status(409).json({
+      error: `An account with ${normEmail} already exists in ${normRole}. Please click Login.`,
     });
   }
 
@@ -165,7 +162,7 @@ app.post('/api/auth/account', (req, res) => {
     currentCity: String(currentCity || '').trim(),
     preferredRoute: String(preferredRoute || '').trim(),
     email: normEmail,
-    password: String(password || ''),
+    password: cleanPass,
     role: normRole,
     docs: String(docs || `${normRole}-VERIFIED`).trim(),
     docsVerified: true,
@@ -173,7 +170,7 @@ app.post('/api/auth/account', (req, res) => {
   users.push(created);
 
   return res.json({
-    message: `${normRole} account created and auto-verified.`,
+    message: `${normRole} account created.`,
     user: {
       name: created.name,
       companyName: created.companyName,
@@ -190,10 +187,9 @@ app.get('/api/overview', (req, res) => {
   const role = String(req.query.role || 'SHIPPER').trim().toUpperCase();
   const email = String(req.query.email || '').trim().toLowerCase();
 
-  // Strict privacy: never return private loads/fleet/notifications without authenticated user email
-  if (!email) {
+  if (!isValidEmail(email)) {
     return res.status(401).json({
-      error: 'Authentication required. Sign in to view your private portal data.',
+      error: 'Valid authenticated email is required.',
       loads: [],
       trucks: [],
       notifications: [],
@@ -206,7 +202,7 @@ app.get('/api/overview', (req, res) => {
   );
   if (!account) {
     return res.status(403).json({
-      error: 'Account mismatch for selected portal.',
+      error: 'Account not found for this portal.',
       loads: [],
       trucks: [],
       notifications: [],
@@ -214,7 +210,6 @@ app.get('/api/overview', (req, res) => {
     });
   }
 
-  // Strictly isolate loads per account so other shippers, brokers, owners, and drivers cannot see secrets
   const scopedLoads = loads.filter((l) => {
     if (role === 'SHIPPER' || role === 'BROKER') {
       return (
@@ -224,6 +219,7 @@ app.get('/api/overview', (req, res) => {
     }
     if (role === 'DRIVER') {
       return (
+        l.status === 'NEW' ||
         String(l.acceptedByEmail || '').toLowerCase() === email ||
         (account.companyName &&
           String(l.acceptedDriverCompany || '').toLowerCase() ===
@@ -244,6 +240,7 @@ app.get('/api/overview', (req, res) => {
         ownerTrucks.map((t) => String(t.driverName || '').trim().toLowerCase())
       );
       return (
+        l.status === 'NEW' ||
         ownedUnits.has(String(l.acceptedTruckUnit || '').trim().toLowerCase()) ||
         ownedDrivers.has(String(l.acceptedDriverName || '').trim().toLowerCase()) ||
         (account.companyName &&
@@ -264,10 +261,7 @@ app.get('/api/overview', (req, res) => {
   );
 
   return res.json({
-    isLaunched: false,
-    promoActive: false,
     truckSizes,
-    quotas: { SHIPPER: 99, BROKER: 79, TRUCK_OWNER: 49, DRIVER: 0 },
     market: { liveDieselPrice: 3.9 },
     loads: scopedLoads,
     trucks: scopedTrucks,
@@ -280,8 +274,7 @@ app.post('/api/auto-rate', (req, res) => {
   if (!origin || !destination) {
     return res.status(400).json({ error: 'Origin and destination are required.' });
   }
-  const quote = computeQuote(origin, destination, role, weightLbs);
-  return res.json({ quote });
+  return res.json({ quote: computeQuote(origin, destination, role, weightLbs) });
 });
 
 app.post('/api/loads', (req, res) => {
@@ -305,10 +298,10 @@ app.post('/api/loads', (req, res) => {
   const normRole = String(postedByRole || 'SHIPPER').trim().toUpperCase();
 
   if (!agreed) {
-    return res.status(400).json({ error: 'Please confirm rate and commission terms.' });
+    return res.status(400).json({ error: 'Please confirm the load checkbox first.' });
   }
-  if (!normEmail || !origin || !destination) {
-    return res.status(400).json({ error: 'Email, origin, and destination are required.' });
+  if (!isValidEmail(normEmail) || !origin || !destination) {
+    return res.status(400).json({ error: 'Valid email, origin, and destination are required.' });
   }
 
   const q = computeQuote(origin, destination, normRole, weightLbs);
@@ -364,7 +357,7 @@ app.post('/api/loads', (req, res) => {
   });
 
   return res.json({
-    message: `Load ${loadCode} posted privately to your ${normRole} account.`,
+    message: `Load ${loadCode} posted.`,
     load: newLoad,
   });
 });
@@ -406,7 +399,7 @@ app.post('/api/loads/:code/accept', (req, res) => {
     notifications.unshift({
       ownerEmail: target.postedByEmail,
       title: `Order ${code} Accepted`,
-      detail: `Accepted by ${target.acceptedDriverName} (${target.acceptedDriverCompany}, Truck: ${target.acceptedTruckUnit}, Phone: ${target.acceptedDriverPhone}). Combined receipt ready.`,
+      detail: `${target.acceptedDriverName} (${target.acceptedDriverCompany}, Truck: ${target.acceptedTruckUnit}, Phone: ${target.acceptedDriverPhone})`,
       time: new Date().toLocaleTimeString(),
     });
   }
@@ -414,13 +407,13 @@ app.post('/api/loads/:code/accept', (req, res) => {
     notifications.unshift({
       ownerEmail: target.acceptedByEmail,
       title: `Order ${code} Confirmed`,
-      detail: `Shipper: ${target.companyName} • Route: ${target.origin} → ${target.destination}. Combined receipt ready.`,
+      detail: `${target.companyName} • ${target.origin} → ${target.destination}`,
       time: new Date().toLocaleTimeString(),
     });
   }
 
   return res.json({
-    message: `Order ${code} accepted. Combined Shipper + Load + Driver receipt generated.`,
+    message: `Order ${code} accepted.`,
     load: target,
   });
 });
@@ -457,8 +450,8 @@ app.post('/api/trucks', (req, res) => {
   } = req.body || {};
 
   const normEmail = String(ownerEmail || '').trim().toLowerCase();
-  if (!normEmail || !truckUnit || !driverName) {
-    return res.status(400).json({ error: 'Owner email, truck #, and driver name are required.' });
+  if (!isValidEmail(normEmail) || !truckUnit || !driverName) {
+    return res.status(400).json({ error: 'Valid owner email, truck #, and driver name are required.' });
   }
 
   const entry = {
@@ -475,58 +468,9 @@ app.post('/api/trucks', (req, res) => {
   trucks.unshift(entry);
 
   return res.json({
-    message: `Truck ${entry.truckUnit} saved to your private fleet roster.`,
+    message: `Truck ${entry.truckUnit} saved.`,
     truck: entry,
   });
-});
-
-app.patch('/api/trucks/:unit/status', (req, res) => {
-  const unit = decodeURIComponent(String(req.params.unit || '')).trim();
-  const t = trucks.find((x) => x.truckUnit === unit);
-  if (!t) return res.status(404).json({ error: 'Truck not found.' });
-  if (typeof req.body.currentCity === 'string') t.currentCity = req.body.currentCity;
-  if (typeof req.body.restMode === 'boolean') t.restMode = req.body.restMode;
-  return res.json({ message: 'Truck status updated.', truck: t });
-});
-
-app.patch('/api/loads/:code/location', (req, res) => {
-  const code = String(req.params.code || '').trim();
-  const l = loads.find((x) => x.loadCode === code);
-  if (!l) return res.status(404).json({ error: 'Load not found.' });
-  if (typeof req.body.trackingCity === 'string') l.trackingCity = req.body.trackingCity;
-  if (typeof req.body.driverRestMode === 'boolean') l.driverRestMode = req.body.driverRestMode;
-  return res.json({ message: 'Tracking location updated.', load: l });
-});
-
-app.post('/api/loads/:code/complete', (req, res) => {
-  const code = String(req.params.code || '').trim();
-  const l = loads.find((x) => x.loadCode === code);
-  if (!l) return res.status(404).json({ error: 'Load not found.' });
-  l.status = 'DELIVERED';
-  return res.json({ message: `Load ${code} marked as DELIVERED.`, load: l });
-});
-
-app.post('/api/billing/attach-card', (req, res) => {
-  const { email = '', cardNumber = '' } = req.body || {};
-  const normEmail = String(email || '').trim().toLowerCase();
-  if (!normEmail || String(cardNumber || '').trim().length < 4) {
-    return res.status(400).json({ error: 'Valid account email and card number are required.' });
-  }
-  const user = users.find((u) => u.email.toLowerCase() === normEmail);
-  return res.json({
-    message: 'Subscription card attached.',
-    user: user || { email: normEmail, docsVerified: true },
-  });
-});
-
-app.post('/api/support/tickets', (req, res) => {
-  const ticket = {
-    id: `TKT-${Math.floor(1000 + Math.random() * 9000)}`,
-    ...(req.body || {}),
-    createdAt: new Date().toISOString(),
-  };
-  supportTickets.unshift(ticket);
-  return res.json({ message: `Ticket ${ticket.id} submitted.`, ticket });
 });
 
 app.get('/api/receipt/:code', (req, res) => {
@@ -539,7 +483,7 @@ app.get('/api/receipt/:code', (req, res) => {
     receipt: {
       ...found,
       paymentReference: {
-        statementNote: `Combined Record ${found.loadCode}: Shipper (${found.companyName}) • Route (${found.origin} → ${found.destination}) • Driver (${found.acceptedDriverName || 'Pending'} / ${found.acceptedDriverCompany || 'Pending'}).`,
+        statementNote: `${found.loadCode}: Shipper (${found.companyName}) • Route (${found.origin} → ${found.destination}) • Driver (${found.acceptedDriverName || 'Pending'} / ${found.acceptedDriverCompany || 'Pending'}).`,
       },
     },
   });
