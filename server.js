@@ -11,6 +11,8 @@ const DB_FILE = path.join(DATA_DIR, 'zorviko-db.json');
 const CONFIG = {
   adminEmail: (process.env.ADMIN_EMAIL || 'admin@zorviko.com').trim().toLowerCase(),
   adminPasscode: (process.env.ADMIN_PASSCODE || 'ZorvikoAdmin2026').trim(),
+  staffEmail: (process.env.STAFF_EMAIL || 'support@zorviko.com').trim().toLowerCase(),
+  staffPasscode: (process.env.STAFF_PASSCODE || 'ZorvikoStaff2026').trim(),
   googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY || '').trim(),
   baseDieselPrice: Number(process.env.BASE_DIESEL_PRICE || 3.00),
   liveDieselPrice: Number(process.env.LIVE_DIESEL_PRICE || 3.90),
@@ -148,6 +150,24 @@ const defaultState = {
       createdAt: new Date().toISOString(),
     },
   ],
+  supportTickets: [
+    {
+      ticketCode: 'SUP-1001',
+      category: 'COMPLAINT',
+      priority: 'HIGH',
+      status: 'OPEN',
+      reporterName: 'Sample Driver',
+      reporterEmail: 'driver1@zorviko.example',
+      reporterRole: 'DRIVER',
+      relatedLoadCode: 'ZV-784562',
+      subject: 'Company reference & receipt verification request',
+      description: 'Please verify company reference and load receipt details for ZV-784562.',
+      resolutionNote: '',
+      resolvedBy: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  ],
   notifications: [
     {
       id: 1,
@@ -175,6 +195,7 @@ function loadPersistedState() {
       users: Array.isArray(parsed.users) ? parsed.users : [],
       trucks: Array.isArray(parsed.trucks) ? parsed.trucks : [],
       loads: Array.isArray(parsed.loads) ? parsed.loads : [],
+      supportTickets: Array.isArray(parsed.supportTickets) ? parsed.supportTickets : [],
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
     };
   } catch (e) {
@@ -191,6 +212,7 @@ const indexes = {
   loadsByCode: new Map(),
   trucksByUnit: new Map(),
   trucksByOwnerEmail: new Map(),
+  ticketsByCode: new Map(),
   busyDriversByKey: new Set(),
 };
 
@@ -200,6 +222,7 @@ function rebuildIndexes() {
   indexes.loadsByCode.clear();
   indexes.trucksByUnit.clear();
   indexes.trucksByOwnerEmail.clear();
+  indexes.ticketsByCode.clear();
   indexes.busyDriversByKey.clear();
 
   for (const u of state.users) {
@@ -224,6 +247,10 @@ function rebuildIndexes() {
       if (!indexes.trucksByOwnerEmail.has(ownerKey)) indexes.trucksByOwnerEmail.set(ownerKey, []);
       indexes.trucksByOwnerEmail.get(ownerKey).push(t);
     }
+  }
+
+  for (const tk of state.supportTickets) {
+    if (tk.ticketCode) indexes.ticketsByCode.set(String(tk.ticketCode).toUpperCase(), tk);
   }
 }
 
@@ -254,6 +281,21 @@ function hasValidDriverCompany(companyName) {
   if (!clean) return false;
   const blocked = ['none', 'n/a', 'na', 'unassigned', 'no company', 'none assigned', 'logistics partner'];
   return !blocked.includes(clean.toLowerCase());
+}
+
+function verifyStaffOrAdmin(bodyOrHeaders, req) {
+  const headerEmail = String(req?.headers?.['x-staff-email'] || '').trim().toLowerCase();
+  const headerPass = String(req?.headers?.['x-staff-passcode'] || '').trim();
+  const email = String(bodyOrHeaders?.email || headerEmail || '').trim().toLowerCase();
+  const passcode = String(bodyOrHeaders?.passcode || headerPass || '').trim();
+
+  if (email === CONFIG.adminEmail && passcode === CONFIG.adminPasscode) {
+    return { ok: true, staffRole: 'ADMIN', actorLabel: `Admin (${email})` };
+  }
+  if (email === CONFIG.staffEmail && passcode === CONFIG.staffPasscode) {
+    return { ok: true, staffRole: 'SUPPORT_WORKER', actorLabel: `Support Worker (${email})` };
+  }
+  return { ok: false, error: 'Unauthorized worker/admin credentials.' };
 }
 
 function requireRegisteredDriverWithCompany({ email, phone, companyNameOverride }) {
@@ -483,9 +525,6 @@ async function resolvePointToPointDistance(origin, destination) {
   return result;
 }
 
-/**
- * Only registered DRIVER portal users with a valid company reference are matched as active drivers.
- */
 function findMatchingDriversForLoad(loadRecord, maxResults = 5) {
   const originCoord = findCityCoord(loadRecord.origin);
   const origState = extractStateCode(loadRecord.origin);
@@ -897,6 +936,187 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    /**
+     * Public/Portal Help & Complaint submission endpoint
+     */
+    if (req.method === 'POST' && pathname === '/api/support/tickets') {
+      const body = await parseJsonBody(req);
+      const subject = String(body.subject || '').trim();
+      const description = String(body.description || '').trim();
+      if (!subject || !description) {
+        return sendJson(res, 400, { error: 'Subject and issue/complaint description are required.' });
+      }
+
+      const ticketCode = `SUP-${Math.floor(1000 + Math.random() * 9000)}`;
+      const ticket = {
+        ticketCode,
+        category: String(body.category || 'HELP').toUpperCase(),
+        priority: String(body.priority || 'NORMAL').toUpperCase(),
+        status: 'OPEN',
+        reporterName: String(body.reporterName || 'Portal User').trim(),
+        reporterEmail: String(body.reporterEmail || '').trim().toLowerCase(),
+        reporterRole: String(body.reporterRole || 'SHIPPER').toUpperCase(),
+        relatedLoadCode: String(body.relatedLoadCode || '').trim().toUpperCase(),
+        subject,
+        description,
+        resolutionNote: '',
+        resolvedBy: '',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      state.supportTickets.unshift(ticket);
+      rebuildIndexes();
+      scheduleSaveState();
+      addNotification(
+        `New ${ticket.category} Ticket (${ticket.ticketCode})`,
+        `${ticket.subject} • From: ${ticket.reporterEmail || ticket.reporterName}`,
+        true
+      );
+
+      return sendJson(res, 200, {
+        message: `Support ticket ${ticket.ticketCode} submitted. Our support team will review and fix it.`,
+        ticket,
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/support/tickets') {
+      const auth = verifyStaffOrAdmin({}, req);
+      if (!auth.ok) {
+        return sendJson(res, 401, { error: auth.error });
+      }
+      return sendJson(res, 200, {
+        staffRole: auth.staffRole,
+        tickets: state.supportTickets,
+        users: state.users,
+        loads: state.loads,
+      });
+    }
+
+    const ticketResolveMatch = pathname.match(/^\/api\/support\/tickets\/([^/]+)\/resolve$/);
+    if (req.method === 'PATCH' && ticketResolveMatch) {
+      const body = await parseJsonBody(req);
+      const auth = verifyStaffOrAdmin(body, req);
+      if (!auth.ok) {
+        return sendJson(res, 401, { error: auth.error });
+      }
+
+      const code = decodeURIComponent(ticketResolveMatch[1]).trim().toUpperCase();
+      const ticket = indexes.ticketsByCode.get(code) || state.supportTickets.find((t) => t.ticketCode === code);
+      if (!ticket) {
+        return sendJson(res, 404, { error: 'Support ticket not found.' });
+      }
+
+      ticket.status = String(body.status || 'RESOLVED').toUpperCase();
+      ticket.resolutionNote = String(body.resolutionNote || 'Issue verified and fixed by support team.').trim();
+      ticket.resolvedBy = auth.actorLabel;
+      ticket.updatedAt = new Date().toISOString();
+
+      // Optional direct system fix applied alongside ticket resolution
+      if (body.fixDriverEmail && body.fixDriverCompany) {
+        const drv = indexes.usersByEmail.get(String(body.fixDriverEmail).trim().toLowerCase());
+        if (drv && drv.role === 'DRIVER') {
+          drv.companyName = String(body.fixDriverCompany).trim();
+        }
+      }
+      if (body.fixLoadCode) {
+        const ld = indexes.loadsByCode.get(String(body.fixLoadCode).trim().toUpperCase());
+        if (ld) {
+          if (body.fixLoadStatus) ld.status = String(body.fixLoadStatus).trim().toUpperCase();
+          if (body.fixTrackingCity) ld.trackingCity = String(body.fixTrackingCity).trim();
+          if (body.fixDriverCompany) {
+            ld.acceptedDriverCompany = String(body.fixDriverCompany).trim();
+            ld.acceptedByCompany = String(body.fixDriverCompany).trim();
+          }
+        }
+      }
+
+      rebuildIndexes();
+      scheduleSaveState();
+      addNotification(
+        `Ticket ${ticket.ticketCode} ${ticket.status}`,
+        `${ticket.resolutionNote} (By ${auth.actorLabel})`
+      );
+
+      return sendJson(res, 200, {
+        message: `Ticket ${ticket.ticketCode} updated to ${ticket.status}.`,
+        ticket,
+      });
+    }
+
+    /**
+     * Worker / Admin direct system issue fixer endpoint (Driver company fix, Load status/tracking fix, etc.)
+     */
+    if (req.method === 'POST' && pathname === '/api/staff/fix-issue') {
+      const body = await parseJsonBody(req);
+      const auth = verifyStaffOrAdmin(body, req);
+      if (!auth.ok) {
+        return sendJson(res, 401, { error: auth.error });
+      }
+
+      const fixType = String(body.fixType || '').toUpperCase();
+      if (fixType === 'DRIVER_COMPANY') {
+        const email = String(body.driverEmail || '').trim().toLowerCase();
+        const companyName = String(body.companyName || '').trim();
+        const driver = indexes.usersByEmail.get(email);
+        if (!driver || driver.role !== 'DRIVER') {
+          return sendJson(res, 404, { error: 'Registered Driver account not found.' });
+        }
+        if (!companyName) {
+          return sendJson(res, 400, { error: 'Company name is required to fix driver company reference.' });
+        }
+        const prev = driver.companyName || 'UNASSIGNED';
+        driver.companyName = companyName;
+        driver.companyHistory = Array.isArray(driver.companyHistory) ? driver.companyHistory : [];
+        driver.companyHistory.push({
+          fromCompany: prev,
+          toCompany: companyName,
+          fixedBy: auth.actorLabel,
+          changedAt: new Date().toISOString(),
+        });
+        rebuildIndexes();
+        scheduleSaveState();
+        addNotification(
+          `Worker Fix Applied: Driver Company`,
+          `${driver.name} (${driver.email}): "${prev}" → "${companyName}" by ${auth.actorLabel}`
+        );
+        return sendJson(res, 200, {
+          message: `Fixed driver company for ${driver.email}: "${prev}" → "${companyName}".`,
+          driver,
+        });
+      }
+
+      if (fixType === 'LOAD_ISSUE') {
+        const loadCode = String(body.loadCode || '').trim().toUpperCase();
+        const load = indexes.loadsByCode.get(loadCode) || state.loads.find((l) => l.loadCode === loadCode);
+        if (!load) {
+          return sendJson(res, 404, { error: 'Load not found.' });
+        }
+        if (body.status) load.status = String(body.status).trim().toUpperCase();
+        if (body.trackingCity) {
+          load.trackingCity = String(body.trackingCity).trim();
+          load.driverRestMode = false;
+        }
+        if (body.companyName) {
+          load.acceptedDriverCompany = String(body.companyName).trim();
+          load.acceptedByCompany = String(body.companyName).trim();
+          if (load.paymentAudit) load.paymentAudit.companyName = load.acceptedDriverCompany;
+        }
+        rebuildIndexes();
+        scheduleSaveState();
+        addNotification(
+          `Worker Fix Applied: Load ${load.loadCode}`,
+          `Status: ${load.status} • City: ${load.trackingCity} • Fixed by ${auth.actorLabel}`
+        );
+        return sendJson(res, 200, {
+          message: `Fixed load ${load.loadCode} (Status: ${load.status}, City: ${load.trackingCity}).`,
+          load,
+        });
+      }
+
+      return sendJson(res, 400, { error: 'Invalid fixType. Use DRIVER_COMPANY or LOAD_ISSUE.' });
+    }
+
     if (req.method === 'POST' && pathname === '/api/auto-rate') {
       const body = await parseJsonBody(req);
       const role = CONFIG.roleFees[body.role] !== undefined ? body.role : 'SHIPPER';
@@ -991,9 +1211,6 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    /**
-     * Driver company update / switch endpoint (when joining a new company or removed from a company)
-     */
     if (req.method === 'PATCH' && pathname === '/api/driver/company') {
       const body = await parseJsonBody(req);
       const email = String(body.email || '').trim().toLowerCase();
@@ -1250,10 +1467,6 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { message: `Load ${load.loadCode} marked as DELIVERED.`, load });
     }
 
-    /**
-     * Truck Owner fleet roster list only: stores truck #, driver name, driver phone for owner's own tracking.
-     * Does NOT create a DRIVER user account and does NOT grant load acceptance or receipt rights.
-     */
     if (req.method === 'POST' && pathname === '/api/trucks') {
       const body = await parseJsonBody(req);
       const ownerEmail = String(body.ownerEmail || '').trim().toLowerCase();
@@ -1350,20 +1563,28 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { message: `Fleet status updated for ${truck.truckUnit}.`, truck });
     }
 
+    /**
+     * Supports both Admin login AND Staff/Support Worker login
+     */
     if (req.method === 'POST' && pathname === '/api/admin/login') {
       const body = await parseJsonBody(req);
-      const email = String(body.email || '').trim().toLowerCase();
-      const passcode = String(body.passcode || '').trim();
-      if (email !== CONFIG.adminEmail || passcode !== CONFIG.adminPasscode) {
-        return sendJson(res, 401, { error: 'Invalid admin email or access code.' });
+      const auth = verifyStaffOrAdmin(body, req);
+      if (!auth.ok) {
+        return sendJson(res, 401, { error: auth.error });
       }
-      return sendJson(res, 200, { ok: true, message: 'Admin unlocked.' });
+      return sendJson(res, 200, {
+        ok: true,
+        staffRole: auth.staffRole,
+        actorLabel: auth.actorLabel,
+        message: `${auth.actorLabel} unlocked.`,
+      });
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/launch') {
       const body = await parseJsonBody(req);
-      if (String(body.passcode || '').trim() !== CONFIG.adminPasscode) {
-        return sendJson(res, 401, { error: 'Unauthorized.' });
+      const auth = verifyStaffOrAdmin(body, req);
+      if (!auth.ok || auth.staffRole !== 'ADMIN') {
+        return sendJson(res, 401, { error: 'Admin access required for launch status changes.' });
       }
       state.isLaunched = Boolean(body.isLaunched);
       state.launchedAt = state.isLaunched ? Date.now() : null;
