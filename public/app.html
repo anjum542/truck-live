@@ -3,413 +3,254 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZORVIKO Mobile — Move • Connect • Grow</title>
+  <title>ZORVIKO — Mobile &amp; Field Companion</title>
   <style>
     :root {
-      --bg-main: #070e1d; --bg-card: #0e182d; --bg-soft: #13213d; --bg-input: #172645;
-      --border: #23365e; --blue-1: #0b4fd6; --orange: #f97316; --orange-hover: #ea580c;
-      --text: #f8fafc; --muted: #9fb0cc; --ok: #34d399;
+      --bg-main: #070e1d;
+      --bg-card: #0e182d;
+      --bg-soft: #13213d;
+      --bg-input: #172645;
+      --border: #23365e;
+      --blue-1: #0b4fd6;
+      --orange: #f97316;
+      --orange-hover: #ea580c;
+      --text: #f8fafc;
+      --muted: #9fb0cc;
+      --ok: #34d399;
     }
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 14px 12px 84px 12px; font-family: Arial, sans-serif; background: var(--bg-main); color: var(--text); }
-    .phone-wrap { max-width: 440px; margin: 0 auto; }
-    .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
-    .offer-strip { background: #0b2454; border: 1px solid var(--orange); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: 12px; line-height: 1.45; }
-    .status-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: bold; color: #6ee7b7; background: #064e3b; padding: 4px 10px; border-radius: 999px; margin-bottom: 8px; }
-    .route-title { font-size: 20px; font-weight: 800; margin: 4px 0 8px 0; }
-    .meta-line { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-    .tag { display: inline-block; font-size: 11px; font-weight: bold; padding: 3px 8px; border-radius: 6px; margin: 0 5px 5px 0; background: #17356e; color: #93c5fd; }
-    .tag-orange { background: #4a1e07; color: #fdba74; }
-    .tag-ok { background: #064e3b; color: #6ee7b7; }
-    .map-box {
-      background: linear-gradient(90deg, #10254a, #17356e, #10254a); border: 1px solid #2b4980;
-      border-radius: 12px; padding: 14px 12px; margin: 10px 0; display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: bold;
+    *, *::before, *::after {
+      box-sizing: border-box;
     }
-    .gps-line { flex: 1; height: 3px; background: var(--orange); margin: 0 8px; border-radius: 3px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    label.lbl { display: block; font-size: 11px; font-weight: bold; color: #cbd5e1; margin-bottom: 3px; }
+    html, body {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: Arial, sans-serif;
+      background: var(--bg-main);
+      color: var(--text);
+      padding: 14px;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+    .top-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 8px 13px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: bold;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      color: #ffffff;
+      background: var(--blue-1);
+    }
+    .btn-orange {
+      background: var(--orange);
+    }
+    .btn-orange:hover {
+      background: var(--orange-hover);
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 720px) {
+      .grid-2 { grid-template-columns: minmax(0, 1fr); }
+    }
+    label.field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: bold;
+      color: #cbd5e1;
+      margin-bottom: 4px;
+    }
     input, select, button {
-      width: 100%; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border);
-      background: var(--bg-input); color: var(--text); margin-bottom: 8px; font-size: 13px;
+      width: 100%;
+      max-width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text);
+      margin-bottom: 8px;
     }
-    button { background: var(--orange); color: #ffffff; border: none; font-weight: bold; cursor: pointer; }
-    button:hover { background: var(--orange-hover); }
-    .btn-blue { background: var(--blue-1); }
-    .btn-dark { background: var(--bg-soft); border: 1px solid var(--border); }
-    .load-card { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
-    .bottom-nav {
-      position: fixed; left: 0; right: 0; bottom: 0;
-      background: #091326; border-top: 1px solid var(--border); padding: 8px 10px; z-index: 50;
+    button {
+      background: var(--orange);
+      border: none;
+      font-weight: bold;
+      cursor: pointer;
     }
-    .bottom-inner { max-width: 440px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-    .b-tab { margin: 0; padding: 7px 4px; font-size: 11px; border-radius: 8px; background: transparent; color: var(--muted); }
-    .b-tab.active { background: var(--orange); color: #ffffff; }
-    .hidden { display: none; }
+    .load-item {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+      overflow-wrap: break-word;
+    }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: bold;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #17356e;
+      color: #93c5fd;
+      margin-right: 5px;
+      margin-bottom: 4px;
+    }
+    .tag-ok { background: #064e3b; color: #6ee7b7; }
+    .tag-orange { background: #4a1e07; color: #fdba74; }
   </style>
+  <link rel="stylesheet" href="/zorviko-media.css" />
 </head>
 <body>
-  <div class="phone-wrap">
-    <div class="zv-hero" style="padding:12px 14px;margin-bottom:12px;">
-      <img src="/zorviko-bg.jpg" alt="ZORVIKO Digital Blue Truck" class="zv-bg-truck" style="width:190px;height:64px;right:6px;bottom:-4px;" />
+  <div class="wrap">
+    <div class="top-nav">
+      <a href="/" class="btn">← Full Dashboard</a>
+      <a href="/receipt.html" class="btn btn-orange">🧾 Receipts</a>
+    </div>
+
+    <header class="zv-hero" style="margin-bottom:14px;">
+      <img src="/zorviko-bg.jpg" alt="ZORVIKO Digital Blue Truck" class="zv-bg-truck" />
       <div class="zv-hero-inner">
-        <div class="zv-brand" style="gap:10px;">
-          <img src="/zorviko-logo.jpg" alt="ZORVIKO Logo" class="zv-logo-img" style="width:52px;height:52px;border-radius:12px;" />
+        <div class="zv-brand">
+          <img src="/zorviko-logo.jpg" alt="ZORVIKO Logo" class="zv-logo-img" />
           <div>
-            <div class="zv-wordmark" style="font-size:22px;">ZOR<span>VIKO</span></div>
-            <div class="zv-tagline" style="font-size:10px;">Move • Connect • Grow</div>
+            <div class="zv-wordmark">ZOR<span>VIKO</span></div>
+            <div class="zv-tagline">Move • Connect • Grow</div>
+            <div class="zv-subline">Field &amp; Mobile Companion — Quick Load Status, City Ping &amp; Rest Mode</div>
           </div>
         </div>
-        <a href="/index.html" style="font-size:11px;font-weight:bold;color:#fdba74;text-decoration:none;background:#3b1c08;border:1px solid var(--orange);padding:6px 9px;border-radius:8px;white-space:nowrap;">Desktop Web</a>
       </div>
-    </div>
+    </header>
 
-    <div id="mobOfferBox" class="offer-strip"></div>
-
-    <div id="tabHome">
+    <div class="grid-2">
       <div class="card">
-        <div class="status-pill">● Active Load</div>
-        <div id="heroRouteTitle" class="route-title">No Active Load Yet</div>
-        <div id="heroCargoPickup" class="meta-line">Cargo Item: — • Pickup: —</div>
-        <div id="heroTruckSpecs" class="meta-line">Truck Required: — • Weight: —</div>
-        <div id="heroMetrics" class="meta-line">0 Miles • $3.90/gal • Rate: $0.00</div>
-        <div class="grid-2" style="margin-top:8px;">
-          <button type="button" class="btn-blue" onclick="openTab('LOADS')" style="margin:0;">Find Loads</button>
-          <button type="button" onclick="openTab('LOADS')" style="margin:0;">Post Load</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <b style="font-size:14px;">📡 Real-Time GPS Tracking</b>
-          <span id="gpsBadge" class="tag tag-ok" style="margin:0;">● On Track</span>
-        </div>
-        <div class="map-box">
-          <span>📍 Pickup</span>
-          <div class="gps-line"></div>
-          <span class="zv-truck-right" style="font-size:18px;">🚛</span>
-          <div class="gps-line"></div>
-          <span>🏁 Delivery</span>
-        </div>
-        <div id="gpsStatusText" class="meta-line">Status: Waiting for active shipment</div>
-        <div class="grid-2" style="margin-top:6px;">
-          <button type="button" id="restModeBtn" class="btn-dark" onclick="toggleRest()" style="margin:0;">🛏 Rest Mode</button>
-          <button type="button" class="btn-blue" onclick="sendGps()" style="margin:0;">➤ Navigate / GPS</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="tabLoads" class="hidden">
-      <div class="card">
-        <h3 style="margin:0 0 8px 0;">Live Loads Near You</h3>
-        <input id="mobSearch" placeholder="Search Cargo (Meat, Rice), Truck Size or City..." oninput="renderMobileLoads()" />
-        <select id="mobTruckFilter" onchange="renderMobileLoads()">
-          <option value="">All Truck Sizes (Check Fit for My Truck)</option>
+        <h3 style="margin-top:0;">Quick Field Filter (Isolated View)</h3>
+        <label class="field-label" for="mRole">Portal Role</label>
+        <select id="mRole" onchange="loadMobileData()">
+          <option value="DRIVER">Driver</option>
+          <option value="TRUCK_OWNER">Truck Owner</option>
+          <option value="SHIPPER">Shipper</option>
+          <option value="BROKER">Broker</option>
         </select>
-        <div id="mobLoadsList"></div>
+
+        <label class="field-label" for="mEmail">Your Account Email</label>
+        <input id="mEmail" type="email" placeholder="your-email@example.com" oninput="loadMobileData()" />
+
+        <label class="field-label" for="mPhone">Driver Phone Number</label>
+        <input id="mPhone" placeholder="+1-555-000-0000" oninput="loadMobileData()" />
       </div>
 
       <div class="card">
-        <h3 style="margin:0 0 8px 0;">Quick Post Load</h3>
-        <form id="mobPostForm">
-          <label class="lbl" for="mCompany">Company Name</label>
-          <input id="mCompany" placeholder="Company Name" required />
-          <label class="lbl" for="mEmail">Email Address</label>
-          <input id="mEmail" type="email" placeholder="Poster Email" required />
-          <label class="lbl" for="mCargo">Cargo Item (What is the load? e.g. Meat, Rice)</label>
-          <input id="mCargo" placeholder="e.g. Meat, Rice" required />
-          <div class="grid-2">
-            <div><label class="lbl" for="mOrigin">Pickup Location</label><input id="mOrigin" placeholder="Dallas, TX" required /></div>
-            <div><label class="lbl" for="mDest">Delivery Location</label><input id="mDest" placeholder="Atlanta, GA" required /></div>
-          </div>
-          <div class="grid-2">
-            <div><label class="lbl" for="mDate">Pickup Date</label><input id="mDate" type="date" required /></div>
-            <div><label class="lbl" for="mTime">Pickup Time</label><input id="mTime" type="time" required /></div>
-          </div>
-          <div class="grid-2">
-            <div><label class="lbl" for="mWeight">Weight (lbs)</label><input id="mWeight" type="number" value="32000" required /></div>
-            <div><label class="lbl" for="mEquip">Truck Size</label><select id="mEquip"></select></div>
-          </div>
-          <label style="display:flex;align-items:center;font-size:12px;margin-bottom:8px;">
-            <input id="mAgree" type="checkbox" style="width:auto;margin:0 6px 0 0;" required />
-            <span>Confirm Load Rate, Commission &amp; Total Amount</span>
-          </label>
-          <button type="submit">Post Load</button>
-        </form>
-        <div id="mPostMsg" style="font-size:12px;"></div>
-      </div>
-    </div>
+        <h3 style="margin-top:0;">Quick Load Location &amp; Rest Update</h3>
+        <label class="field-label" for="mLoadCode">Load Code</label>
+        <input id="mLoadCode" placeholder="e.g. ZV-784562" />
 
-    <div id="tabTracking" class="hidden">
-      <div class="card">
-        <h3 style="margin:0 0 8px 0;">Shipment GPS &amp; Rest Controls</h3>
-        <div id="mobTrackingList"></div>
-      </div>
-    </div>
+        <label class="field-label" for="mCity">Current City, ST</label>
+        <input id="mCity" placeholder="e.g. Nashville, TN" />
 
-    <div id="tabProfile" class="hidden">
-      <div class="card">
-        <h3 style="margin:0 0 8px 0;">My Truck &amp; Acceptance Details</h3>
-        <label class="lbl" for="mMyTruckSize">My Truck Size (To match loads)</label>
-        <select id="mMyTruckSize" onchange="renderMobileLoads()">
-          <option value="">Not Set (Show All)</option>
+        <label class="field-label" for="mRest">Driver Status</label>
+        <select id="mRest">
+          <option value="false">Active / Driving</option>
+          <option value="true">Rest Mode</option>
         </select>
-        <input id="mAccCompany" placeholder="Carrier / Company" />
-        <input id="mAccTruck" placeholder="Truck # (e.g. ZV-1023)" />
-        <input id="mAccDriver" placeholder="Driver Name" />
-        <input id="mAccPhone" placeholder="Driver Phone Number (Sent on Accept)" required />
-        <label style="display:flex;align-items:center;font-size:12px;">
-          <input id="mAccAgree" type="checkbox" style="width:auto;margin:0 6px 0 0;" />
-          <span>Agree to accept load &amp; send Driver Phone + Truck + Driver info</span>
-        </label>
-        <div id="mobProfileRoleOffer" style="font-size:11px;color:#fdba74;margin-top:8px;"></div>
+
+        <button type="button" onclick="updateMobileLoadStatus()">Update Load Status</button>
+        <div id="mStatusMsg" style="font-size:12px;color:var(--ok);"></div>
       </div>
     </div>
 
-    <div class="zv-footer-slogan" style="font-size:16px;">Move More. <span>Earn More.</span></div>
-  </div>
-
-  <div class="bottom-nav">
-    <div class="bottom-inner">
-      <button type="button" class="b-tab active" data-t="HOME" onclick="openTab('HOME')">🏠 Home</button>
-      <button type="button" class="b-tab" data-t="LOADS" onclick="openTab('LOADS')">📦 Loads</button>
-      <button type="button" class="b-tab" data-t="TRACKING" onclick="openTab('TRACKING')">📍 Tracking</button>
-      <button type="button" class="b-tab" data-t="PROFILE" onclick="openTab('PROFILE')">👤 Profile</button>
+    <div class="card">
+      <h3 style="margin-top:0;">Loads</h3>
+      <div id="mLoadsList"></div>
     </div>
+
+    <div class="zv-footer-slogan">Move More. <span>Earn More.</span></div>
   </div>
 
   <script>
-    let allLoads = [];
-    let currentActiveLoad = null;
+    async function loadMobileData() {
+      const role = document.getElementById('mRole').value;
+      const email = document.getElementById('mEmail').value.trim();
+      const phone = document.getElementById('mPhone').value.trim();
+      const params = new URLSearchParams({ role });
+      if (email) params.set('email', email);
+      if (phone) params.set('phone', phone);
 
-    function getCargo(l) { return l.cargoItem || l.cargoType || l.commodity || 'General Freight'; }
-    function getPickup(l) { return `Pickup: ${l.pickupDate || 'Date N/A'}${l.pickupTime ? ' • ' + l.pickupTime : ''}`; }
-    function getDriverRate(l) { return Number(l.carrierNetPayout ?? l.freightRateAmount ?? 0).toFixed(2); }
-    function getWeightText(l) { return l.weightLbs ? `${Number(l.weightLbs).toLocaleString()} lbs` : 'Weight N/A'; }
-    function getTruckSize(l) { return l.equipmentType || '53 ft Dry Van'; }
-
-    function openTab(t) {
-      document.querySelectorAll('.b-tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
-      document.getElementById('tabHome').classList.toggle('hidden', t !== 'HOME');
-      document.getElementById('tabLoads').classList.toggle('hidden', t !== 'LOADS');
-      document.getElementById('tabTracking').classList.toggle('hidden', t !== 'TRACKING');
-      document.getElementById('tabProfile').classList.toggle('hidden', t !== 'PROFILE');
-    }
-
-    async function loadData() {
-      const res = await fetch('/api/overview');
+      const res = await fetch(`/api/overview?${params.toString()}`);
       const data = await res.json();
-      allLoads = data.loads || [];
-      const sizes = data.truckSizes || [];
+      const loads = data.loads || [];
 
-      const offerBox = document.getElementById('mobOfferBox');
-      const profOffer = document.getElementById('mobProfileRoleOffer');
-      if (data.isLaunched && !data.promoActive) {
-        const endedText = '<b>Normal System Active:</b> 3-month post-launch promotional window ended — normal system active.';
-        offerBox.innerHTML = endedText;
-        profOffer.innerHTML = endedText;
-      } else {
-        const driverText = '<b>Driver Offer ($10,000 Leaderboard):</b> Registrations must be completed before launch. Top 3: <b>1st = $5,000</b>, <b>2nd = $3,000</b>, <b>3rd = $2,000</b>. Runs for 3 months after launch (LIVE); then normal system applies.';
-        offerBox.innerHTML = driverText;
-        profOffer.innerHTML = driverText;
-      }
-
-      const sel = document.getElementById('mEquip');
-      const filterSel = document.getElementById('mobTruckFilter');
-      const myTruckSel = document.getElementById('mMyTruckSize');
-      if (!sel.innerHTML && sizes.length) {
-        const opts = sizes.map(s => `<option value="${s}">${s}</option>`).join('');
-        sel.innerHTML = opts;
-        filterSel.innerHTML = `<option value="">All Truck Sizes (Check Fit for My Truck)</option>` + opts;
-        myTruckSel.innerHTML = `<option value="">Not Set (Show All)</option>` + opts;
-      }
-
-      const dInp = document.getElementById('mDate');
-      const tInp = document.getElementById('mTime');
-      if (!dInp.value) {
-        const tom = new Date();
-        tom.setDate(tom.getDate() + 1);
-        dInp.value = tom.toISOString().split('T')[0];
-      }
-      if (!tInp.value) tInp.value = '09:00';
-
-      currentActiveLoad = allLoads.find(l => l.status === 'ACTIVE') || allLoads[0] || null;
-      renderHero();
-      renderMobileLoads();
-    }
-
-    function renderHero() {
-      const l = currentActiveLoad;
-      if (!l) {
-        document.getElementById('heroRouteTitle').textContent = 'No Active Load Yet';
-        document.getElementById('heroCargoPickup').textContent = 'Cargo Item: — • Pickup: —';
-        document.getElementById('heroTruckSpecs').textContent = 'Truck Required: — • Weight: —';
-        document.getElementById('heroMetrics').textContent = '0 Miles • $3.90/gal • Rate: $0.00';
-        document.getElementById('gpsStatusText').textContent = 'Status: Waiting for active shipment';
-        return;
-      }
-      document.getElementById('heroRouteTitle').textContent = `${l.origin} → ${l.destination}`;
-      document.getElementById('heroCargoPickup').textContent = `Cargo Item: ${getCargo(l)} • ${getPickup(l)}`;
-      document.getElementById('heroTruckSpecs').textContent = `Truck Required: ${getTruckSize(l)} • Weight: ${getWeightText(l)}`;
-      document.getElementById('heroMetrics').textContent = `${l.miles || 0} Miles • $${Number(l.fuelPricePerGal || 3.90).toFixed(2)}/gal • Rate: $${getDriverRate(l)}`;
-
-      const isRest = Boolean(l.driverRestMode);
-      const badge = document.getElementById('gpsBadge');
-      badge.textContent = isRest ? '● Rest Mode' : '● On Track';
-      badge.className = isRest ? 'tag tag-orange' : 'tag tag-ok';
-      document.getElementById('gpsStatusText').textContent = isRest
-        ? 'Rest Mode Active — Location sharing is OFF'
-        : `Live Location: ${l.trackingCity || l.origin} • ${getPickup(l)}${l.acceptedDriverPhone ? ' • Driver Phone: ' + l.acceptedDriverPhone : ''}`;
-    }
-
-    function renderMobileLoads() {
-      const q = (document.getElementById('mobSearch').value || '').toLowerCase().trim();
-      const selectedFilter = document.getElementById('mobTruckFilter').value;
-      const myTruck = document.getElementById('mMyTruckSize').value;
-      const effectiveFilter = selectedFilter || myTruck;
-
-      const list = allLoads.filter(l => {
-        const eq = getTruckSize(l);
-        const matchText = !q || `${l.loadCode} ${getCargo(l)} ${eq} ${l.origin} ${l.destination}`.toLowerCase().includes(q);
-        const matchEquip = !effectiveFilter || eq === effectiveFilter;
-        return matchText && matchEquip;
-      });
-
-      document.getElementById('mobLoadsList').innerHTML = list.length
-        ? list.map(l => {
-            const eq = getTruckSize(l);
-            const fitBadge = myTruck
-              ? (eq === myTruck
-                  ? `<span class="tag tag-ok">Fits Your Truck (${myTruck})</span>`
-                  : `<span class="tag tag-orange">Needs ${eq}</span>`)
-              : '';
-
-            return `
-              <div class="load-card">
+      document.getElementById('mLoadsList').innerHTML = loads.length
+        ? loads.map(l => `
+            <div class="load-item">
+              <div style="margin-bottom:4px;">
                 <span class="tag">${l.loadCode}</span>
-                <span class="tag tag-orange">Cargo: ${getCargo(l)}</span>
-                <span class="tag tag-ok">${getPickup(l)}</span>
-                ${fitBadge}
-                <div style="font-size:15px;font-weight:bold;margin-top:4px;">${l.origin} → ${l.destination}</div>
-                <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">
-                  🚚 Truck: <b>${eq}</b> • ⚖️ Weight: <b>${getWeightText(l)}</b>
-                </div>
-                <div style="font-size:12px;color:var(--muted);margin-top:3px;">
-                  ${l.miles} mi • <b>Rate: $${getDriverRate(l)}</b>
-                  ${l.acceptedDriverPhone ? `<br/>Driver Phone Sent: <b>${l.acceptedDriverPhone}</b>` : ''}
-                </div>
-                <div class="grid-2" style="margin-top:8px;">
-                  ${l.status === 'NEW' ? `<button type="button" onclick="acceptMobLoad('${l.loadCode}')" style="margin:0;background:#059669;">Accept</button>` : `<button type="button" class="btn-blue" onclick="completeMobLoad('${l.loadCode}')" style="margin:0;">Complete</button>`}
-                  <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="display:flex;align-items:center;justify-content:center;background:#17356e;color:#fff;border-radius:9px;font-size:12px;font-weight:bold;text-decoration:none;">Receipt</a>
-                </div>
+                <span class="tag tag-orange">${l.cargoItem || l.cargoType || 'General Freight'}</span>
+                <span class="tag tag-ok">${l.status}</span>
               </div>
-            `;
-          }).join('')
-        : '<div style="color:var(--muted);font-size:12px;">No loads match your truck or search.</div>';
-
-      const active = allLoads.filter(l => l.status === 'ACTIVE');
-      document.getElementById('mobTrackingList').innerHTML = active.length
-        ? active.map(l => `
-            <div class="load-card">
-              <b>${l.loadCode}</b> • <span class="tag tag-orange">${getCargo(l)}</span> • <span class="tag">${getTruckSize(l)}</span><br/>
-              <small>${getPickup(l)} • ${getWeightText(l)}</small><br/>
-              <div>${l.origin} → ${l.destination}</div>
-              <div class="map-box" style="padding:10px;margin:8px 0;">
-                <span>📍 ${l.origin}</span>
-                <div class="gps-line"></div>
-                <span class="zv-truck-right" style="font-size:18px;">🚛</span>
-                <div class="gps-line"></div>
-                <span>🏁 ${l.destination}</span>
+              <div style="font-weight:bold;">${l.origin} → ${l.destination} (${l.miles} mi)</div>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                Pickup: <b>${l.pickupDate || '—'}</b> ${l.pickupTime || ''} • City: <b>${l.driverRestMode ? 'REST MODE' : (l.trackingCity || l.origin)}</b>
               </div>
-              <div style="font-size:12px;color:#6ee7b7;margin-top:4px;">${l.driverRestMode ? 'REST MODE' : 'LIVE: ' + (l.trackingCity || l.origin)}</div>
-              ${l.acceptedDriverPhone ? `<div style="font-size:12px;color:#fdba74;margin-top:2px;">Driver Phone: <b>${l.acceptedDriverPhone}</b></div>` : ''}
+              <div style="margin-top:8px;">
+                <button type="button" class="btn" style="width:auto;margin:0 6px 0 0;" onclick="prefillLoad('${l.loadCode}', '${(l.trackingCity || '').replace(/'/g, '')}')">Select Load</button>
+                <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" class="btn btn-orange" style="padding:7px 11px;">Receipt</a>
+              </div>
             </div>
           `).join('')
-        : '<div style="color:var(--muted);font-size:12px;">No active shipments.</div>';
+        : '<div style="color:var(--muted);font-size:13px;">No loads found for this filter.</div>';
     }
 
-    document.getElementById('mobPostForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const cargoItem = document.getElementById('mCargo').value.trim();
-      const res = await fetch('/api/loads', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyName: document.getElementById('mCompany').value,
-          postedByEmail: document.getElementById('mEmail').value,
-          postedByRole: 'SHIPPER',
-          cargoItem, cargoType: cargoItem,
-          origin: document.getElementById('mOrigin').value,
-          destination: document.getElementById('mDest').value,
-          pickupDate: document.getElementById('mDate').value,
-          pickupTime: document.getElementById('mTime').value,
-          weightLbs: document.getElementById('mWeight').value,
-          equipmentType: document.getElementById('mEquip').value,
-          loadMode: 'Full Load',
-          agreed: document.getElementById('mAgree').checked,
-        }),
-      });
-      const out = await res.json();
-      const el = document.getElementById('mPostMsg');
-      el.style.color = res.ok ? '#34d399' : '#f87171';
-      el.textContent = out.message || out.error;
-      if (res.ok) { document.getElementById('mAgree').checked = false; loadData(); }
-    });
-
-    async function acceptMobLoad(loadCode) {
-      if (!document.getElementById('mAccAgree').checked) { alert('Please open Profile tab and tick Agree first.'); return; }
-      const phoneVal = document.getElementById('mAccPhone').value.trim();
-      if (!phoneVal) { alert('Please enter Driver Phone Number in Profile tab so it is sent on acceptance.'); return; }
-      const res = await fetch(`/api/loads/${loadCode}/accept`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          acceptedByCompany: document.getElementById('mAccCompany').value || 'Carrier Fleet',
-          truckUnit: document.getElementById('mAccTruck').value || 'ZV-1023',
-          driverName: document.getElementById('mAccDriver').value || 'Driver',
-          driverPhone: phoneVal,
-          agreed: true,
-        }),
-      });
-      const out = await res.json();
-      alert(out.message || out.error);
-      loadData();
+    function prefillLoad(code, city) {
+      document.getElementById('mLoadCode').value = code;
+      if (city) document.getElementById('mCity').value = city;
     }
 
-    async function completeMobLoad(loadCode) {
-      const res = await fetch(`/api/loads/${loadCode}/complete`, { method: 'POST' });
-      const out = await res.json();
-      alert(out.message || out.error);
-      loadData();
-    }
-
-    async function toggleRest() {
-      if (!currentActiveLoad) return;
-      await fetch(`/api/loads/${currentActiveLoad.loadCode}/location`, {
+    async function updateMobileLoadStatus() {
+      const code = document.getElementById('mLoadCode').value.trim();
+      const trackingCity = document.getElementById('mCity').value.trim();
+      const driverRestMode = document.getElementById('mRest').value === 'true';
+      if (!code) {
+        alert('Please enter a Load Code.');
+        return;
+      }
+      const res = await fetch(`/api/loads/${encodeURIComponent(code)}/location`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ driverRestMode: !currentActiveLoad.driverRestMode }),
+        body: JSON.stringify({ trackingCity, driverRestMode }),
       });
-      loadData();
+      const out = await res.json();
+      document.getElementById('mStatusMsg').textContent = out.message || out.error || 'Updated.';
+      loadMobileData();
     }
 
-    async function sendGps() {
-      if (!currentActiveLoad) { alert('No active load to navigate.'); return; }
-      if (!navigator.geolocation) { alert('GPS not supported in this browser.'); return; }
-      navigator.geolocation.getCurrentPosition(async (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(5));
-        const lng = Number(pos.coords.longitude.toFixed(5));
-        await fetch(`/api/loads/${currentActiveLoad.loadCode}/location`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ driverRestMode: false, trackingCity: `GPS (${lat}, ${lng})`, lat, lng }),
-        });
-        loadData();
-      }, () => alert('Location permission denied.'));
-    }
-
-    loadData();
+    loadMobileData();
   </script>
-
-  <link rel="stylesheet" href="/zorviko-media.css" />
 </body>
 </html>
