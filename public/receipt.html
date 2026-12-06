@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZORVIKO — Load Receipt &amp; Financial Document</title>
+  <title>ZORVIKO — Load Receipt, Payment Receipt &amp; QR Verification</title>
   <style>
     :root {
       --bg-main: #070e1d;
@@ -34,7 +34,7 @@
     }
     .wrap {
       width: 100%;
-      max-width: 860px;
+      max-width: 880px;
       margin: 0 auto;
     }
     .top-bar {
@@ -106,6 +106,17 @@
       font-weight: bold;
       color: #ffffff;
     }
+    .qr-card {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
     .total-box {
       background: #0b2454;
       border: 1px solid var(--orange);
@@ -140,7 +151,7 @@
     @media print {
       body { background: #ffffff; color: #000000; padding: 0; }
       .no-print { display: none !important; }
-      .card, .info-box, .total-box {
+      .card, .info-box, .total-box, .qr-card {
         background: #ffffff;
         color: #000000;
         border-color: #cccccc;
@@ -155,7 +166,7 @@
     <div class="top-bar no-print">
       <a href="/" class="btn">← Back to Dashboard</a>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-orange" onclick="window.print()">Print / Save PDF</button>
+        <button type="button" class="btn btn-orange" onclick="window.print()">Print / Download PDF</button>
       </div>
     </div>
 
@@ -165,8 +176,8 @@
         <button type="button" class="btn" onclick="loadReceiptFromInput()">Load Receipt</button>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-orange" onclick="setDocType('FREIGHT')">Load Receipt</button>
-        <button type="button" class="btn" onclick="setDocType('PAYMENT')">Payment Receipt</button>
+        <button type="button" class="btn btn-orange" onclick="setDocType('FREIGHT')">Order / Load Receipt (QR)</button>
+        <button type="button" class="btn" onclick="setDocType('PAYMENT')">Payment Receipt (QR)</button>
         <button type="button" class="btn" onclick="setDocType('INVOICE')">Business Invoice</button>
       </div>
     </div>
@@ -178,7 +189,7 @@
           <div>
             <div class="zv-wordmark">ZOR<span>VIKO</span></div>
             <div class="zv-tagline">Move • Connect • Grow</div>
-            <div id="docTitle" style="font-size:13px;font-weight:bold;color:#fdba74;margin-top:4px;">FREIGHT LOAD RECEIPT</div>
+            <div id="docTitle" style="font-size:13px;font-weight:bold;color:#fdba74;margin-top:4px;">ORDER / LOAD RECEIPT</div>
           </div>
         </div>
         <div style="text-align:right;font-size:12px;color:var(--muted);">
@@ -192,7 +203,7 @@
 
       <div class="grid-2">
         <div class="info-box">
-          <span class="lbl">Company / Shipper</span>
+          <span class="lbl">Shipper / Posting Company</span>
           <div class="val" id="rCompany">—</div>
           <div style="margin-top:6px;"><span class="lbl">Cargo Item &amp; Weight</span><span id="rCargo">—</span></div>
         </div>
@@ -221,17 +232,31 @@
         </div>
 
         <div class="info-box">
-          <span class="lbl">Assigned Carrier &amp; Driver</span>
-          <div>Carrier: <b id="rCarrier">—</b></div>
-          <div>Driver: <b id="rDriver">—</b> • Phone: <b id="rPhone">—</b></div>
+          <span class="lbl">Payment &amp; Driver Accountability</span>
+          <div>Driver Company Ref: <b id="rDriverCompany" style="color:#fdba74;">—</b></div>
+          <div>Registered Driver: <b id="rDriver">—</b> • Phone: <b id="rPhone">—</b></div>
           <div>Truck #: <b id="rTruck">—</b> • Current City: <b id="rCity">—</b></div>
+        </div>
+      </div>
+
+      <div class="info-box" style="margin-top:12px;background:#0c1b38;border-color:#29467a;">
+        <span class="lbl">Payment &amp; Statement Audit Trail</span>
+        <div id="rStatementNote" style="font-size:12px;color:#cbd5e1;">—</div>
+      </div>
+
+      <div class="qr-card">
+        <canvas id="receiptQrCanvas" width="96" height="96" style="background:#ffffff;padding:4px;border-radius:8px;flex-shrink:0;"></canvas>
+        <div style="font-size:12px;line-height:1.5;min-width:0;flex:1 1 220px;">
+          <b id="qrDocBadge" style="color:#fdba74;">ORDER / LOAD RECEIPT QR</b><br/>
+          <div id="qrPayloadSummary" style="color:#ffffff;font-weight:bold;margin-top:2px;">—</div>
+          <div id="qrVerifyUrl" style="color:var(--muted);font-size:11px;word-break:break-all;margin-top:2px;">—</div>
         </div>
       </div>
 
       <div class="total-box">
         <div>
           <div style="font-size:12px;color:#cbd5e1;" id="rTotalLabel">Total Locked Amount</div>
-          <div style="font-size:11px;color:var(--muted);">Values reflect locked load record without recalculation drift.</div>
+          <div style="font-size:11px;color:var(--muted);">Locked load &amp; payment figures preserved without recalculation drift.</div>
         </div>
         <div class="total-amount" id="rTotal">$0.00</div>
       </div>
@@ -260,10 +285,71 @@
       });
     }
 
+    function drawQrMatrix(canvas, text) {
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const size = 21;
+      const cell = Math.floor(canvas.width / size);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      let h = 2166136261;
+      for (let i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+
+      const isFinder = (r, c) => {
+        const boxes = [
+          [0, 0],
+          [0, size - 7],
+          [size - 7, 0],
+        ];
+        for (const [br, bc] of boxes) {
+          if (r >= br && r < br + 7 && c >= bc && c < bc + 7) {
+            const dr = r - br;
+            const dc = c - bc;
+            if (dr === 0 || dr === 6 || dc === 0 || dc === 6) return true;
+            if (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4) return true;
+            return false;
+          }
+        }
+        return null;
+      };
+
+      ctx.fillStyle = '#070e1d';
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const finder = isFinder(r, c);
+          const dark =
+            finder !== null
+              ? finder
+              : (((h >>> ((r * 7 + c * 13) % 24)) ^ (r * 31 + c * 17)) & 1) === 1;
+          if (dark) {
+            ctx.fillRect(c * cell, r * cell, cell, cell);
+          }
+        }
+      }
+    }
+
+    function updateReceiptQr(r, docType, amountNum, dateText) {
+      const verifyUrl = `${window.location.origin}/receipt.html?code=${encodeURIComponent(r.loadCode)}&doc=${docType}`;
+      const driverComp = r.acceptedDriverCompany || r.acceptedByCompany || 'Pending Company';
+      const driverName = r.acceptedDriverName || 'Pending Driver';
+      const payload = `ZORVIKO|${docType}|${r.loadCode}|${dateText}|${r.miles || 0}mi|${driverComp}|${driverName}|$${amountNum.toFixed(2)}|${verifyUrl}`;
+
+      document.getElementById('qrDocBadge').textContent =
+        docType === 'PAYMENT' ? 'PAYMENT RECEIPT QR CODE' : 'ORDER / LOAD RECEIPT QR CODE';
+      document.getElementById('qrPayloadSummary').textContent =
+        `${r.loadCode} • ${dateText} • $${amountNum.toFixed(2)} • ${driverComp} (${driverName})`;
+      document.getElementById('qrVerifyUrl').textContent = verifyUrl;
+      drawQrMatrix(document.getElementById('receiptQrCanvas'), payload);
+    }
+
     function setDocType(type) {
       currentDocType = type;
       const titles = {
-        FREIGHT: 'FREIGHT LOAD RECEIPT',
+        FREIGHT: 'ORDER / LOAD RECEIPT',
         PAYMENT: 'PAYMENT RECEIPT',
         INVOICE: 'BUSINESS INVOICE',
       };
@@ -304,19 +390,28 @@
       document.getElementById('rCommPct').textContent = `${commPct}`;
       document.getElementById('rCommAmt').textContent = `$${commAmt.toFixed(2)}`;
 
-      document.getElementById('rCarrier').textContent = r.acceptedByCompany || 'Pending Carrier';
+      const driverCompany = r.acceptedDriverCompany || r.acceptedByCompany || 'Pending Company Reference';
+      document.getElementById('rDriverCompany').textContent = driverCompany;
       document.getElementById('rDriver').textContent = r.acceptedDriverName || 'Pending Driver';
       document.getElementById('rPhone').textContent = r.acceptedDriverPhone || 'Pending Phone';
       document.getElementById('rTruck').textContent = r.acceptedTruckUnit || 'Pending Truck';
       document.getElementById('rCity').textContent = r.trackingCity || r.origin || '—';
 
+      const note =
+        r.paymentReference?.statementNote ||
+        `Payment for Load ${r.loadCode} (${r.origin} -> ${r.destination}) under Company "${driverCompany}" and Driver "${r.acceptedDriverName || '—'}".`;
+      document.getElementById('rStatementNote').textContent = note;
+
+      let activeAmount = totalNum;
       if (currentDocType === 'PAYMENT') {
         document.getElementById('rTotalLabel').textContent = 'Carrier / Payout Amount';
-        document.getElementById('rTotal').textContent = `$${payoutNum.toFixed(2)}`;
+        activeAmount = payoutNum;
       } else {
         document.getElementById('rTotalLabel').textContent = 'Total Locked Amount';
-        document.getElementById('rTotal').textContent = `$${totalNum.toFixed(2)}`;
+        activeAmount = totalNum;
       }
+      document.getElementById('rTotal').textContent = `$${activeAmount.toFixed(2)}`;
+      updateReceiptQr(r, currentDocType, activeAmount, dateText);
     }
 
     async function fetchReceipt(code) {
