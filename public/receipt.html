@@ -5,13 +5,71 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZORVIKO — Combined Dispatch &amp; Payment Receipt</title>
   <style>
-    body { font-family: Arial, sans-serif; background: #070e1d; color: #f8fafc; margin: 0; padding: 18px; }
-    .box { max-width: 680px; margin: 0 auto; background: #0e182d; border: 1px solid #23365e; border-radius: 14px; padding: 20px; }
-    .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid #23365e; padding-bottom: 14px; margin-bottom: 14px; }
-    .sec { background: #13213d; border: 1px solid #23365e; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; font-size: 13px; line-height: 1.6; }
+    html, body {
+      background: #070e1d;
+      color: #f8fafc;
+      font-family: Arial, sans-serif;
+      margin: 0;
+      padding: 18px;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .box {
+      max-width: 680px;
+      margin: 0 auto;
+      background: #0e182d;
+      border: 1px solid #23365e;
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      border-bottom: 1px solid #23365e;
+      padding-bottom: 14px;
+      margin-bottom: 14px;
+    }
+    .sec {
+      background: #13213d;
+      border: 1px solid #23365e;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      line-height: 1.65;
+    }
     .sec-title { font-weight: bold; color: #fdba74; margin-bottom: 6px; }
-    .note-qr { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #13213d; border: 1px solid #23365e; border-radius: 10px; padding: 12px 14px; font-size: 12px; }
-    .btn { background: #f97316; color: #fff; border: none; padding: 9px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; margin-right: 8px; }
+    .note-qr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: #13213d;
+      border: 1px solid #23365e;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 12px;
+    }
+    .disclaimer {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #23365e;
+      font-size: 11px;
+      color: #9fb0cc;
+      line-height: 1.5;
+    }
+    .btn {
+      background: #f97316;
+      color: #fff;
+      border: none;
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-weight: bold;
+      cursor: pointer;
+      margin-right: 8px;
+    }
   </style>
   <link rel="stylesheet" href="/zorviko-media.css" />
 </head>
@@ -52,8 +110,10 @@
 
       const paymentLine = isCarrierSide
         ? `Carrier Freight: <b>$${carrierFreight}</b>`
-        : `Freight: <b>$${carrierFreight}</b> + Fee (${pctLabel}): <b>$${commissionAmt}</b>`;
+        : `Freight: <b>$${carrierFreight}</b> + Fee (${pctLabel}): <b>$${commissionAmt}</b> = <b>$${shipperTotal}</b>`;
 
+      const now = new Date();
+      const printedUsDate = `${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}/${now.getFullYear()}`;
       const qrPayload = encodeURIComponent(r.paymentReference?.statementNote || r.loadCode);
 
       box.innerHTML = `
@@ -92,6 +152,10 @@
         <div class="note-qr">
           <div>${r.paymentReference?.statementNote || ''}</div>
           <img src="https://api.qrserver.com/v1/create-qr-code/?size=92x92&data=${qrPayload}" alt="Receipt QR" style="border-radius:6px;background:#fff;padding:4px;" />
+        </div>
+
+        <div class="disclaimer">
+          <b>Issued:</b> ${printedUsDate} • <b>Terms &amp; Disclaimer:</b> All carrier payouts and platform fees are subject to ZORVIKO dispatch terms, verification, and factoring rules.
         </div>
 
         <div style="margin-top:14px;">
