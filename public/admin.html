@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZORVIKO — Private Admin Control</title>
+  <title>ZORVIKO — Private Admin &amp; Support Worker Console</title>
   <style>
     :root {
       --bg-main: #070e1d;
@@ -17,6 +17,7 @@
       --text: #f8fafc;
       --muted: #9fb0cc;
       --ok: #34d399;
+      --warn: #fbbf24;
     }
     *, *::before, *::after {
       box-sizing: border-box;
@@ -36,7 +37,7 @@
     }
     .wrap {
       width: 100%;
-      max-width: 1120px;
+      max-width: 1200px;
       margin: 0 auto;
     }
     .card {
@@ -71,7 +72,7 @@
       color: #cbd5e1;
       margin-bottom: 4px;
     }
-    input, button {
+    input, select, textarea, button {
       width: 100%;
       max-width: 100%;
       padding: 9px 11px;
@@ -122,10 +123,22 @@
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px;
-      margin-bottom: 8px;
+      margin-bottom: 10px;
       font-size: 13px;
       overflow-wrap: break-word;
     }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: bold;
+      padding: 2px 8px;
+      border-radius: 6px;
+      margin-right: 6px;
+      background: #17356e;
+      color: #93c5fd;
+    }
+    .badge-open { background: #451a03; color: #fcd34d; }
+    .badge-ok { background: #064e3b; color: #6ee7b7; }
     .hidden {
       display: none;
     }
@@ -134,17 +147,17 @@
 </head>
 <body>
   <div class="wrap">
-    <div id="adminLoginCard" class="card" style="max-width:460px;margin:24px auto;">
-      <h2 style="margin-top:0;">ZORVIKO Admin Sign In</h2>
-      <p style="font-size:12px;color:var(--muted);">Restricted direct access route (/admin.html). Not linked on public dashboards.</p>
+    <div id="adminLoginCard" class="card" style="max-width:480px;margin:24px auto;">
+      <h2 style="margin-top:0;">ZORVIKO Admin &amp; Support Worker Sign In</h2>
+      <p style="font-size:12px;color:var(--muted);">Restricted direct route (/admin.html). Supports both Admin control and Support Workers who handle help &amp; fix complaints/issues.</p>
       <form id="adminLoginForm">
-        <label class="field-label" for="adminEmail">Admin Email</label>
-        <input id="adminEmail" type="email" placeholder="admin@zorviko.com" required />
+        <label class="field-label" for="adminEmail">Admin or Support Worker Email</label>
+        <input id="adminEmail" type="email" placeholder="admin@zorviko.com or support@zorviko.com" required />
 
-        <label class="field-label" for="adminPasscode">Admin Access Code</label>
+        <label class="field-label" for="adminPasscode">Access Code</label>
         <input id="adminPasscode" type="password" placeholder="Enter access code" required />
 
-        <button type="submit">Unlock Admin Panel</button>
+        <button type="submit">Unlock Console</button>
       </form>
       <div id="adminLoginMsg" style="font-size:13px;color:#f87171;"></div>
     </div>
@@ -153,10 +166,11 @@
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
           <div>
-            <h2 style="margin:0;">ZORVIKO Launch &amp; System Control</h2>
+            <h2 style="margin:0;">ZORVIKO Admin &amp; Support Operations</h2>
             <div style="font-size:12px;color:var(--muted);" id="adminLaunchStatusText">Checking status...</div>
+            <div style="font-size:12px;color:var(--ok);margin-top:2px;" id="activeStaffRoleText"></div>
           </div>
-          <div>
+          <div id="adminLaunchControls">
             <button type="button" class="btn-inline btn-blue" onclick="setLaunchMode(false)">Set Pre-Launch / HOLD</button>
             <button type="button" class="btn-inline" onclick="setLaunchMode(true)">Launch Platform (LIVE)</button>
             <button type="button" class="btn-inline" style="background:#334155;" onclick="lockAdmin()">Lock</button>
@@ -167,21 +181,55 @@
 
       <div class="grid-4">
         <div class="stat-box">
+          <div class="stat-val" id="admOpenTickets">0</div>
+          <div class="stat-lbl">Open Help / Complaints</div>
+        </div>
+        <div class="stat-box">
           <div class="stat-val" id="admTotalLoads">0</div>
-          <div class="stat-lbl">Total Loads in System</div>
+          <div class="stat-lbl">Total System Loads</div>
         </div>
         <div class="stat-box">
           <div class="stat-val" id="admTotalTrucks">0</div>
-          <div class="stat-lbl">Registered Fleet Trucks</div>
+          <div class="stat-lbl">Fleet Roster Entries</div>
         </div>
         <div class="stat-box">
           <div class="stat-val" id="admTotalUsers">0</div>
           <div class="stat-lbl">Registered Accounts</div>
         </div>
-        <div class="stat-box">
-          <div class="stat-val" id="admGoogleMaps">OFF</div>
-          <div class="stat-lbl">Google Maps Point-to-Point</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="margin-top:0;">Worker Issue Fixer — Fix Driver Company Reference</h3>
+          <small style="display:block;color:var(--muted);margin-bottom:8px;">Fix or update a registered driver's company reference when a complaint/issue arises.</small>
+          <input id="fixDrvEmail" type="email" placeholder="Registered Driver Email" />
+          <input id="fixDrvCompany" placeholder="Corrected Company Name" />
+          <button type="button" onclick="fixDriverCompany()">Apply Driver Company Fix</button>
+          <div id="fixDrvMsg" style="font-size:12px;color:var(--ok);"></div>
         </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">Worker Issue Fixer — Fix Load Status, City &amp; Company</h3>
+          <small style="display:block;color:var(--muted);margin-bottom:8px;">Directly fix load status, tracking city, or payment company reference for reported issues.</small>
+          <input id="fixLoadCode" placeholder="Load Code (e.g. ZV-784562)" />
+          <div class="grid-2">
+            <select id="fixLoadStatus">
+              <option value="">Keep Current Status</option>
+              <option value="NEW">NEW</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="DELIVERED">DELIVERED</option>
+            </select>
+            <input id="fixLoadCity" placeholder="Corrected Tracking City" />
+          </div>
+          <input id="fixLoadCompany" placeholder="Corrected Driver Company Ref (optional)" />
+          <button type="button" class="btn-blue" onclick="fixLoadIssue()">Apply Load Fix</button>
+          <div id="fixLoadMsg" style="font-size:12px;color:var(--ok);"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Help Requests &amp; Complaints Queue (Workers Resolve &amp; Fix)</h3>
+        <div id="ticketsBox"></div>
       </div>
 
       <div class="grid-2">
@@ -198,7 +246,9 @@
   </div>
 
   <script>
+    let verifiedEmail = '';
     let verifiedPasscode = '';
+    let verifiedStaffRole = '';
 
     document.getElementById('adminLoginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -214,26 +264,100 @@
         document.getElementById('adminLoginMsg').textContent = out.error || 'Invalid credentials.';
         return;
       }
+      verifiedEmail = email;
       verifiedPasscode = passcode;
+      verifiedStaffRole = out.staffRole;
       document.getElementById('adminLoginMsg').textContent = '';
       document.getElementById('adminLoginCard').classList.add('hidden');
       document.getElementById('adminPanel').classList.remove('hidden');
+      document.getElementById('activeStaffRoleText').textContent = `Logged in as: ${out.actorLabel}`;
+      if (verifiedStaffRole !== 'ADMIN') {
+        document.getElementById('adminLaunchControls').innerHTML =
+          `<button type="button" class="btn-inline" style="background:#334155;" onclick="lockAdmin()">Lock</button>`;
+      }
       loadAdminData();
     });
 
     function lockAdmin() {
+      verifiedEmail = '';
       verifiedPasscode = '';
+      verifiedStaffRole = '';
       document.getElementById('adminPanel').classList.add('hidden');
       document.getElementById('adminLoginCard').classList.remove('hidden');
       document.getElementById('adminPasscode').value = '';
     }
 
     async function setLaunchMode(isLaunched) {
-      if (!verifiedPasscode) return;
+      if (!verifiedPasscode || verifiedStaffRole !== 'ADMIN') return;
       const res = await fetch('/api/admin/launch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: verifiedPasscode, isLaunched }),
+        body: JSON.stringify({ email: verifiedEmail, passcode: verifiedPasscode, isLaunched }),
+      });
+      const out = await res.json();
+      document.getElementById('adminActionMsg').textContent = out.message || out.error || '';
+      loadAdminData();
+    }
+
+    async function fixDriverCompany() {
+      const driverEmail = document.getElementById('fixDrvEmail').value.trim();
+      const companyName = document.getElementById('fixDrvCompany').value.trim();
+      const res = await fetch('/api/staff/fix-issue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: verifiedEmail,
+          passcode: verifiedPasscode,
+          fixType: 'DRIVER_COMPANY',
+          driverEmail,
+          companyName,
+        }),
+      });
+      const out = await res.json();
+      document.getElementById('fixDrvMsg').style.color = res.ok ? '#34d399' : '#f87171';
+      document.getElementById('fixDrvMsg').textContent = out.message || out.error || '';
+      if (res.ok) loadAdminData();
+    }
+
+    async function fixLoadIssue() {
+      const loadCode = document.getElementById('fixLoadCode').value.trim();
+      const status = document.getElementById('fixLoadStatus').value;
+      const trackingCity = document.getElementById('fixLoadCity').value.trim();
+      const companyName = document.getElementById('fixLoadCompany').value.trim();
+      const res = await fetch('/api/staff/fix-issue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: verifiedEmail,
+          passcode: verifiedPasscode,
+          fixType: 'LOAD_ISSUE',
+          loadCode,
+          status,
+          trackingCity,
+          companyName,
+        }),
+      });
+      const out = await res.json();
+      document.getElementById('fixLoadMsg').style.color = res.ok ? '#34d399' : '#f87171';
+      document.getElementById('fixLoadMsg').textContent = out.message || out.error || '';
+      if (res.ok) loadAdminData();
+    }
+
+    async function resolveTicket(ticketCode) {
+      const noteInput = document.getElementById(`note-${ticketCode}`);
+      const statusSel = document.getElementById(`st-${ticketCode}`);
+      const resolutionNote = noteInput ? noteInput.value.trim() : 'Fixed by support worker.';
+      const status = statusSel ? statusSel.value : 'RESOLVED';
+
+      const res = await fetch(`/api/support/tickets/${encodeURIComponent(ticketCode)}/resolve`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: verifiedEmail,
+          passcode: verifiedPasscode,
+          status,
+          resolutionNote,
+        }),
       });
       const out = await res.json();
       document.getElementById('adminActionMsg').textContent = out.message || out.error || '';
@@ -241,35 +365,73 @@
     }
 
     async function loadAdminData() {
-      const res = await fetch('/api/overview?limit=50');
-      const data = await res.json();
+      const [ovRes, tkRes] = await Promise.all([
+        fetch('/api/overview?limit=50'),
+        fetch('/api/support/tickets', {
+          headers: {
+            'x-staff-email': verifiedEmail,
+            'x-staff-passcode': verifiedPasscode,
+          },
+        }),
+      ]);
+      const data = await ovRes.json();
+      const tkData = tkRes.ok ? await tkRes.json() : { tickets: [], users: [], loads: [] };
       const pag = data.pagination || {};
+      const tickets = tkData.tickets || [];
+      const openCount = tickets.filter((t) => t.status !== 'RESOLVED').length;
 
       document.getElementById('adminLaunchStatusText').innerHTML = data.isLaunched
-        ? `Current Status: <b style="color:var(--ok);">LIVE</b> (Promo Active: <b>${data.promoActive ? 'YES' : 'NO'}</b>)`
-        : 'Current Status: <b style="color:#fdba74;">PRE-LAUNCH / HOLD</b>';
+        ? `Platform Status: <b style="color:var(--ok);">LIVE</b> (Promo Active: <b>${data.promoActive ? 'YES' : 'NO'}</b>)`
+        : 'Platform Status: <b style="color:#fdba74;">PRE-LAUNCH / HOLD</b>';
 
+      document.getElementById('admOpenTickets').textContent = String(openCount);
       document.getElementById('admTotalLoads').textContent = Number(pag.totalSystemLoads ?? (data.loads || []).length).toLocaleString();
       document.getElementById('admTotalTrucks').textContent = Number(pag.totalSystemTrucks ?? (data.trucks || []).length).toLocaleString();
-      document.getElementById('admTotalUsers').textContent = Number((data.users || []).length).toLocaleString();
-      document.getElementById('admGoogleMaps').textContent = data.googleMapsConfigured ? 'ACTIVE' : 'FALLBACK';
+      document.getElementById('admTotalUsers').textContent = Number((tkData.users || data.users || []).length).toLocaleString();
 
-      const loads = data.loads || [];
+      document.getElementById('ticketsBox').innerHTML = tickets.length
+        ? tickets.map((t) => `
+            <div class="row-item">
+              <div style="margin-bottom:4px;">
+                <span class="badge">${t.ticketCode}</span>
+                <span class="badge">${t.category}</span>
+                <span class="badge ${t.status === 'RESOLVED' ? 'badge-ok' : 'badge-open'}">${t.status}</span>
+                ${t.relatedLoadCode ? `<span class="badge">Load: ${t.relatedLoadCode}</span>` : ''}
+              </div>
+              <div><b>${t.subject}</b> — <span style="color:var(--muted);">From: ${t.reporterName} (${t.reporterEmail || 'N/A'})</span></div>
+              <div style="margin:6px 0;color:#e2e8f0;">${t.description}</div>
+              ${t.resolutionNote ? `<div style="font-size:12px;color:var(--ok);margin-bottom:6px;">Resolution: ${t.resolutionNote} ${t.resolvedBy ? `(${t.resolvedBy})` : ''}</div>` : ''}
+              <div class="grid-2" style="margin-top:6px;">
+                <input id="note-${t.ticketCode}" placeholder="Worker fix / resolution note..." value="${(t.resolutionNote || '').replace(/"/g, '&quot;')}" />
+                <div style="display:flex;gap:8px;">
+                  <select id="st-${t.ticketCode}" style="margin-bottom:0;">
+                    <option value="OPEN" ${t.status === 'OPEN' ? 'selected' : ''}>OPEN</option>
+                    <option value="IN_PROGRESS" ${t.status === 'IN_PROGRESS' ? 'selected' : ''}>IN_PROGRESS</option>
+                    <option value="RESOLVED" ${t.status === 'RESOLVED' ? 'selected' : ''}>RESOLVED</option>
+                  </select>
+                  <button type="button" class="btn-inline" style="margin:0;white-space:nowrap;" onclick="resolveTicket('${t.ticketCode}')">Save Fix</button>
+                </div>
+              </div>
+            </div>
+          `).join('')
+        : '<div style="color:var(--muted);">No help requests or complaints yet.</div>';
+
+      const loads = tkData.loads || data.loads || [];
       document.getElementById('admLoadsBox').innerHTML = loads.length
-        ? loads.slice(0, 12).map(l => `
+        ? loads.slice(0, 10).map((l) => `
             <div class="row-item">
               <b>${l.loadCode}</b> • ${l.origin} → ${l.destination} (${l.miles} mi)<br/>
-              <span style="color:var(--muted);">Status: <b>${l.status}</b> • Total: <b>$${Number(l.totalRateAmount || 0).toFixed(2)}</b> • By: ${l.postedByEmail || 'N/A'}</span>
+              <span style="color:var(--muted);">Status: <b>${l.status}</b> • Company Ref: <b>${l.acceptedDriverCompany || l.acceptedByCompany || '—'}</b> • Total: <b>$${Number(l.totalRateAmount || 0).toFixed(2)}</b></span>
             </div>
           `).join('')
         : '<div style="color:var(--muted);">No loads found.</div>';
 
-      const users = data.users || [];
+      const users = tkData.users || [];
       document.getElementById('admUsersBox').innerHTML = users.length
-        ? users.slice(0, 12).map(u => `
+        ? users.slice(0, 10).map((u) => `
             <div class="row-item">
               <b>${u.name}</b> (${u.role})<br/>
-              <span style="color:var(--muted);">${u.email} • Sub Active: <b>${u.subscriptionActive ? 'YES' : 'NO'}</b> • Ref: ${u.referralCode || '—'}</span>
+              <span style="color:var(--muted);">${u.email} • Company: <b>${u.companyName || '—'}</b> • Sub Active: <b>${u.subscriptionActive ? 'YES' : 'NO'}</b></span>
             </div>
           `).join('')
         : '<div style="color:var(--muted);">No registered users yet.</div>';
