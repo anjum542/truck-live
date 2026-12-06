@@ -8,6 +8,7 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
 const users = [];
+const paymentMethods = {};
 const loads = [
   {
     loadCode: 'ZV-784562',
@@ -32,6 +33,7 @@ const loads = [
     freightRateAmount: 2069.65,
     commissionPercent: 7,
     commissionAmount: 144.88,
+    commissionRecipient: 'ZORVIKO_PLATFORM',
     totalRateAmount: 2214.53,
     carrierNetPayout: 2069.65,
     laneReason: 'Balanced southern corridor • Reefer cooling factor applied',
@@ -146,6 +148,7 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
     freightRateAmount,
     commissionPercent,
     commissionAmount,
+    commissionRecipient: 'ZORVIKO_PLATFORM',
     totalRateAmount,
     carrierNetPayout,
     laneReason,
@@ -306,6 +309,45 @@ app.post('/api/auth/reset-password', (req, res) => {
   });
 });
 
+app.post('/api/stripe/demo-card', (req, res) => {
+  const {
+    email = '',
+    role = 'SHIPPER',
+    cardholderName = '',
+    cardInput = '',
+  } = req.body || {};
+
+  const normEmail = String(email || '').trim().toLowerCase();
+  const normRole = String(role || 'SHIPPER').trim().toUpperCase();
+  const cleanHolder = String(cardholderName || '').trim();
+  const digits = String(cardInput || '').replace(/\D/g, '');
+
+  if (!isValidEmail(normEmail)) {
+    return res.status(400).json({ error: 'Valid account email is required.' });
+  }
+  if (!cleanHolder || digits.length < 4) {
+    return res.status(400).json({
+      error: 'Please enter cardholder name and at least 4 digits of a demo card.',
+    });
+  }
+
+  const last4 = digits.slice(-4);
+  const key = `${normRole}:${normEmail}`;
+  paymentMethods[key] = {
+    provider: 'STRIPE_DEMO',
+    role: normRole,
+    email: normEmail,
+    cardholderName: cleanHolder,
+    last4,
+    updatedAt: new Date().toISOString(),
+  };
+
+  return res.json({
+    message: `Demo card ending in ${last4} attached to ${normRole}.`,
+    card: paymentMethods[key],
+  });
+});
+
 app.get('/api/overview', (req, res) => {
   const role = String(req.query.role || 'SHIPPER').trim().toUpperCase();
   const email = String(req.query.email || '').trim().toLowerCase();
@@ -389,6 +431,7 @@ app.get('/api/overview', (req, res) => {
     loads: scopedLoads,
     trucks: scopedTrucks,
     notifications: scopedNotifs,
+    demoCard: paymentMethods[`${role}:${email}`] || null,
   });
 });
 
@@ -469,6 +512,7 @@ app.post('/api/loads', (req, res) => {
     freightRateAmount: q.freightRateAmount,
     commissionPercent: q.commissionPercent,
     commissionAmount: q.commissionAmount,
+    commissionRecipient: 'ZORVIKO_PLATFORM',
     totalRateAmount: q.totalRateAmount,
     carrierNetPayout: q.carrierNetPayout,
     laneReason: q.laneReason,
@@ -610,13 +654,42 @@ app.post('/api/trucks', (req, res) => {
 
 app.get('/api/receipt/:code', (req, res) => {
   const code = String(req.params.code || '').trim();
+  const role = String(req.query.role || 'DRIVER').trim().toUpperCase();
   const found = loads.find((l) => l.loadCode.toUpperCase() === code.toUpperCase());
   if (!found) {
     return res.status(404).json({ error: `No receipt found for code ${code}.` });
   }
+
+  const isCarrierSide = role === 'DRIVER' || role === 'TRUCK_OWNER';
+  const netCarrierAmount = Number(found.carrierNetPayout || found.freightRateAmount || 0);
+
   return res.json({
     receipt: {
-      ...found,
+      loadCode: found.loadCode,
+      companyName: found.companyName,
+      postedByEmail: found.postedByEmail,
+      postedByRole: found.postedByRole,
+      cargoItem: found.cargoItem,
+      origin: found.origin,
+      destination: found.destination,
+      pickupDateFormatted: found.pickupDateFormatted,
+      pickupTime: found.pickupTime,
+      weightLbs: found.weightLbs,
+      equipmentType: found.equipmentType,
+      loadMode: found.loadMode,
+      miles: found.miles,
+      kilometers: found.kilometers,
+      status: found.status,
+      acceptedDriverName: found.acceptedDriverName,
+      acceptedDriverCompany: found.acceptedDriverCompany,
+      acceptedDriverPhone: found.acceptedDriverPhone,
+      acceptedTruckUnit: found.acceptedTruckUnit,
+      freightRateAmount: found.freightRateAmount,
+      carrierNetPayout: netCarrierAmount,
+      commissionPercent: isCarrierSide ? 0 : found.commissionPercent,
+      commissionAmount: isCarrierSide ? 0 : found.commissionAmount,
+      commissionRecipient: 'ZORVIKO_PLATFORM',
+      totalRateAmount: isCarrierSide ? netCarrierAmount : found.totalRateAmount,
       paymentReference: {
         statementNote: `${found.loadCode}: Shipper (${found.companyName}) • Route (${found.origin} → ${found.destination}) • Driver (${found.acceptedDriverName || 'Pending'} / ${found.acceptedDriverCompany || 'Pending'}).`,
       },
