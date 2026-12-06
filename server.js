@@ -128,10 +128,22 @@ const defaultState = {
       driverRestMode: false,
       trackingCity: 'Birmingham, AL',
       acceptedByCompany: 'Swift Road Carrier',
+      acceptedDriverCompany: 'Swift Road Carrier',
       acceptedByEmail: 'driver1@zorviko.example',
       acceptedTruckUnit: 'ZV-1023',
       acceptedDriverName: 'Ahmed Khan',
       acceptedDriverPhone: '+1-555-0192',
+      paymentAudit: {
+        loadCode: 'ZV-784562',
+        route: 'Dallas, TX -> Atlanta, GA',
+        companyName: 'Swift Road Carrier',
+        driverName: 'Ahmed Khan',
+        driverEmail: 'driver1@zorviko.example',
+        driverPhone: '+1-555-0192',
+        truckUnit: 'ZV-1023',
+        payoutAmount: 1640.10,
+        recordedAt: new Date().toISOString(),
+      },
       matchedDrivers: [],
       createdAt: new Date().toISOString(),
     },
@@ -173,9 +185,6 @@ function loadPersistedState() {
 
 const state = loadPersistedState();
 
-/**
- * Fast in-memory indexes for high-scale lookup without full scans
- */
 const indexes = {
   usersByEmail: new Map(),
   usersByRef: new Map(),
@@ -234,6 +243,69 @@ function scheduleSaveState() {
       console.error('Failed to save DB state:', e.message);
     }
   }, 50);
+}
+
+function normalizePhone(phone) {
+  return String(phone || '').replace(/\D/g, '');
+}
+
+function hasValidDriverCompany(companyName) {
+  const clean = String(companyName || '').trim();
+  if (!clean) return false;
+  const blocked = ['none', 'n/a', 'na', 'unassigned', 'no company', 'none assigned', 'logistics partner'];
+  return !blocked.includes(clean.toLowerCase());
+}
+
+function requireRegisteredDriverWithCompany({ email, phone, companyNameOverride }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanDigits = normalizePhone(phone);
+
+  const driver = state.users.find((u) => {
+    if (u.role !== 'DRIVER') return false;
+    const byEmail = cleanEmail && String(u.email || '').trim().toLowerCase() === cleanEmail;
+    const byPhone = cleanDigits && normalizePhone(u.phone) === cleanDigits;
+    return byEmail || byPhone;
+  });
+
+  if (!driver) {
+    return {
+      ok: false,
+      code: 403,
+      error:
+        'Only a driver registered via the Driver Portal can view/accept loads or receive load/payment receipts.',
+    };
+  }
+
+  if (companyNameOverride && hasValidDriverCompany(companyNameOverride)) {
+    const prev = driver.companyName || 'None';
+    const next = String(companyNameOverride).trim();
+    if (prev !== next) {
+      driver.companyName = next;
+      driver.companyHistory = Array.isArray(driver.companyHistory) ? driver.companyHistory : [];
+      driver.companyHistory.push({
+        fromCompany: prev,
+        toCompany: next,
+        changedAt: new Date().toISOString(),
+      });
+      scheduleSaveState();
+    }
+  }
+
+  if (!hasValidDriverCompany(driver.companyName)) {
+    return {
+      ok: false,
+      code: 428,
+      requiresCompanyReference: true,
+      error:
+        'Action blocked: Please add/update your Company Reference first. Payments and receipts are tied to your company and name.',
+    };
+  }
+
+  return {
+    ok: true,
+    driver,
+    companyName: String(driver.companyName).trim(),
+  };
 }
 
 function isPostLaunchPromoActive(stateObj) {
@@ -412,103 +484,28 @@ async function resolvePointToPointDistance(origin, destination) {
 }
 
 /**
- * Automatically find available drivers/trucks near origin, without active load, not in rest mode,
- * or matching the route/state/equipment.
+ * Only registered DRIVER portal users with a valid company reference are matched as active drivers.
  */
 function findMatchingDriversForLoad(loadRecord, maxResults = 5) {
   const originCoord = findCityCoord(loadRecord.origin);
   const origState = extractStateCode(loadRecord.origin);
   const destState = extractStateCode(loadRecord.destination);
-  const requiredEquip = String(loadRecord.equipmentType || '').toLowerCase();
-
   const candidates = [];
-
-  for (const truck of state.trucks) {
-    const unitLower = String(truck.truckUnit || '').trim().toLowerCase();
-    const emailLower = String(truck.driverEmail || truck.ownerEmail || '').trim().toLowerCase();
-    const phoneTrim = String(truck.driverPhone || '').trim();
-
-    const isBusy =
-      truck.dutyStatus === 'ON_LOAD' ||
-      Boolean(truck.restMode) ||
-      (unitLower && indexes.busyDriversByKey.has(`truck:${unitLower}`)) ||
-      (emailLower && indexes.busyDriversByKey.has(`email:${emailLower}`)) ||
-      (phoneTrim && indexes.busyDriversByKey.has(`phone:${phoneTrim}`));
-
-    if (isBusy) continue;
-
-    let score = 40;
-    const reasons = ['Available (No Active Load)', 'Not in Rest Mode'];
-
-    const truckCity = truck.currentCity || truck.homeBase || '';
-    const truckState = extractStateCode(truckCity || truck.preferredRoute || '');
-    const truckCoord = findCityCoord(truckCity);
-
-    let distanceToPickupMiles = null;
-    if (originCoord && truckCoord) {
-      distanceToPickupMiles = haversineMiles(truckCoord, originCoord);
-      if (distanceToPickupMiles <= 100) {
-        score += 35;
-        reasons.push(`Nearby (${distanceToPickupMiles} mi to pickup)`);
-      } else if (distanceToPickupMiles <= 300) {
-        score += 20;
-        reasons.push(`Regional (${distanceToPickupMiles} mi to pickup)`);
-      }
-    } else if (truckState && truckState === origState) {
-      score += 25;
-      reasons.push(`Same State (${origState})`);
-    }
-
-    const prefRouteLower = String(truck.preferredRoute || '').toLowerCase();
-    if (
-      prefRouteLower &&
-      (prefRouteLower.includes(origState.toLowerCase()) ||
-        prefRouteLower.includes(destState.toLowerCase()) ||
-        prefRouteLower.includes(String(loadRecord.origin).toLowerCase()) ||
-        prefRouteLower.includes(String(loadRecord.destination).toLowerCase()))
-    ) {
-      score += 20;
-      reasons.push('Matches Route');
-    }
-
-    if (requiredEquip && String(truck.equipmentType || '').toLowerCase() === requiredEquip) {
-      score += 10;
-      reasons.push('Exact Truck Match');
-    }
-
-    candidates.push({
-      driverName: truck.driverName || 'Unassigned Driver',
-      driverPhone: truck.driverPhone || 'N/A',
-      driverEmail: truck.driverEmail || '',
-      truckUnit: truck.truckUnit,
-      ownerCompany: truck.ownerCompany,
-      ownerEmail: truck.ownerEmail,
-      equipmentType: truck.equipmentType,
-      currentCity: truckCity || 'Unset',
-      distanceToPickupMiles,
-      matchScore: score,
-      reasons,
-    });
-  }
 
   for (const u of state.users) {
     if (u.role !== 'DRIVER') continue;
+    if (!hasValidDriverCompany(u.companyName)) continue;
+
     const emailLower = String(u.email || '').trim().toLowerCase();
     const phoneTrim = String(u.phone || '').trim();
-    const alreadyInTrucks = candidates.some(
-      (c) => (emailLower && c.driverEmail && c.driverEmail.toLowerCase() === emailLower) ||
-             (phoneTrim && c.driverPhone && c.driverPhone.trim() === phoneTrim)
-    );
-    if (alreadyInTrucks) continue;
-
     const isBusy =
       Boolean(u.restMode) ||
       (emailLower && indexes.busyDriversByKey.has(`email:${emailLower}`)) ||
       (phoneTrim && indexes.busyDriversByKey.has(`phone:${phoneTrim}`));
     if (isBusy) continue;
 
-    let score = 35;
-    const reasons = ['Available Driver', 'Not in Rest Mode'];
+    let score = 45;
+    const reasons = [`Company: ${u.companyName}`, 'Available', 'Not in Rest Mode'];
     const driverCity = u.currentCity || u.baseCity || '';
     const dCoord = findCityCoord(driverCity);
     const dState = extractStateCode(driverCity || u.preferredRoute || '');
@@ -518,10 +515,10 @@ function findMatchingDriversForLoad(loadRecord, maxResults = 5) {
       distanceToPickupMiles = haversineMiles(dCoord, originCoord);
       if (distanceToPickupMiles <= 100) {
         score += 35;
-        reasons.push(`Nearby (${distanceToPickupMiles} mi to pickup)`);
+        reasons.push(`Nearby (${distanceToPickupMiles} mi)`);
       } else if (distanceToPickupMiles <= 300) {
         score += 20;
-        reasons.push(`Regional (${distanceToPickupMiles} mi to pickup)`);
+        reasons.push(`Regional (${distanceToPickupMiles} mi)`);
       }
     } else if (dState && dState === origState) {
       score += 25;
@@ -540,12 +537,9 @@ function findMatchingDriversForLoad(loadRecord, maxResults = 5) {
 
     candidates.push({
       driverName: u.name,
+      companyName: u.companyName,
       driverPhone: u.phone || 'N/A',
       driverEmail: u.email,
-      truckUnit: u.assignedTruckUnit || 'Independent Driver',
-      ownerCompany: u.companyName || 'Independent',
-      ownerEmail: '',
-      equipmentType: u.equipmentType || '53 ft Dry Van',
       currentCity: driverCity || 'Unset',
       distanceToPickupMiles,
       matchScore: score,
@@ -649,6 +643,7 @@ function getDriverLeaderboard() {
     .filter((u) => u.role === 'DRIVER')
     .map((d) => ({
       name: d.name,
+      companyName: d.companyName || 'Unassigned',
       email: d.email,
       registrationsCount: Number(d.registrationsCount || 0),
     }))
@@ -658,6 +653,7 @@ function getDriverLeaderboard() {
   return drivers.map((d, idx) => ({
     rank: idx + 1,
     name: d.name,
+    companyName: d.companyName,
     email: d.email,
     registrationsCount: d.registrationsCount,
     prizeAmount: idx < 3 ? prizes[idx] : 0,
@@ -668,6 +664,7 @@ function filterScopedData({ role, email, phone, page = 1, limit = 50 }) {
   const cleanRole = String(role || '').toUpperCase();
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanPhone = String(phone || '').trim();
+  const cleanDigits = normalizePhone(phone);
   const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
   const safePage = Math.max(1, Number(page) || 1);
   const startIdx = (safePage - 1) * safeLimit;
@@ -679,12 +676,22 @@ function filterScopedData({ role, email, phone, page = 1, limit = 50 }) {
         (l) => String(l.postedByEmail || '').toLowerCase() === cleanEmail
       );
     } else if (cleanRole === 'DRIVER') {
-      scopedLoads = state.loads.filter(
-        (l) =>
-          (cleanEmail && String(l.acceptedByEmail || '').toLowerCase() === cleanEmail) ||
-          (cleanPhone && String(l.acceptedDriverPhone || '').trim() === cleanPhone) ||
-          l.status === 'NEW'
+      const regDriver = state.users.find(
+        (u) =>
+          u.role === 'DRIVER' &&
+          ((cleanEmail && String(u.email || '').toLowerCase() === cleanEmail) ||
+            (cleanDigits && normalizePhone(u.phone) === cleanDigits))
       );
+      if (!regDriver) {
+        scopedLoads = [];
+      } else {
+        scopedLoads = state.loads.filter(
+          (l) =>
+            String(l.acceptedByEmail || '').toLowerCase() === String(regDriver.email || '').toLowerCase() ||
+            (regDriver.phone && normalizePhone(l.acceptedDriverPhone) === normalizePhone(regDriver.phone)) ||
+            l.status === 'NEW'
+        );
+      }
     } else if (cleanRole === 'TRUCK_OWNER') {
       const ownerTrucks = indexes.trucksByOwnerEmail.get(cleanEmail) || [];
       const ownerUnits = new Set(ownerTrucks.map((t) => String(t.truckUnit || '').trim().toLowerCase()));
@@ -788,6 +795,8 @@ const server = http.createServer(async (req, res) => {
       const lockedTotalAmount = Number(load.totalRateAmount || 0);
       const lockedCarrierPayout = Number(load.carrierNetPayout ?? lockedFreightRate);
       const formattedPickupDate = formatUsDate(load.pickupDate);
+      const resolvedDriverCompany =
+        load.acceptedDriverCompany || load.acceptedByCompany || 'Pending Company Reference';
 
       return sendJson(res, 200, {
         receipt: {
@@ -820,11 +829,22 @@ const server = http.createServer(async (req, res) => {
           totalAmount: lockedTotalAmount,
           carrierNetPayout: lockedCarrierPayout,
           status: load.status,
-          acceptedByCompany: load.acceptedByCompany || '',
+          acceptedByCompany: resolvedDriverCompany,
+          acceptedDriverCompany: resolvedDriverCompany,
           acceptedTruckUnit: load.acceptedTruckUnit || '',
           acceptedDriverName: load.acceptedDriverName || '',
           acceptedDriverPhone: load.acceptedDriverPhone || '',
           trackingCity: load.trackingCity || load.origin,
+          paymentReference: {
+            loadCode: load.loadCode,
+            route: `${load.origin} -> ${load.destination}`,
+            companyName: resolvedDriverCompany,
+            driverName: load.acceptedDriverName || 'Pending Driver',
+            driverPhone: load.acceptedDriverPhone || 'Pending Phone',
+            truckUnit: load.acceptedTruckUnit || 'Pending Truck',
+            payoutAmount: lockedCarrierPayout,
+            statementNote: `Payment for Load ${load.loadCode} (${load.origin} -> ${load.destination}) under Company "${resolvedDriverCompany}" and Driver "${load.acceptedDriverName || '—'}".`,
+          },
         },
       });
     }
@@ -897,6 +917,7 @@ const server = http.createServer(async (req, res) => {
         if (!existing) return sendJson(res, 404, { error: 'Account not found. Please sign up first.' });
         existing.verificationStatus = 'AUTO_VERIFIED';
         existing.offerSummary = getRoleOffer(existing.role, state);
+        if (body.companyName) existing.companyName = String(body.companyName).trim();
         if (body.currentCity) existing.currentCity = String(body.currentCity).trim();
         if (body.preferredRoute) existing.preferredRoute = String(body.preferredRoute).trim();
         if (typeof body.restMode === 'boolean') existing.restMode = body.restMode;
@@ -935,9 +956,10 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      const defaultCompany = role === 'DRIVER' ? 'UNASSIGNED' : 'Logistics Partner';
       const newUser = {
         name: String(body.name || 'ZORVIKO Member').trim(),
-        companyName: String(body.companyName || 'Logistics Partner').trim(),
+        companyName: String(body.companyName || defaultCompany).trim(),
         phone: String(body.phone || '').trim(),
         currentCity: String(body.currentCity || '').trim(),
         preferredRoute: String(body.preferredRoute || '').trim(),
@@ -966,6 +988,48 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         message: `Account Auto-Verified for ${newUser.name} (${newUser.role}) — Pre-launch fee: $${newUser.subscriptionFee}. ${NON_REFUNDABLE_POLICY}`,
         user: newUser,
+      });
+    }
+
+    /**
+     * Driver company update / switch endpoint (when joining a new company or removed from a company)
+     */
+    if (req.method === 'PATCH' && pathname === '/api/driver/company') {
+      const body = await parseJsonBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const driver = indexes.usersByEmail.get(email);
+      if (!driver || driver.role !== 'DRIVER') {
+        return sendJson(res, 404, { error: 'Registered Driver account not found.' });
+      }
+
+      const previousCompany = driver.companyName || 'UNASSIGNED';
+      const nextCompany =
+        body.removedFromCompany === true
+          ? 'UNASSIGNED'
+          : String(body.companyName || '').trim();
+
+      if (!nextCompany) {
+        return sendJson(res, 400, { error: 'Company reference name is required.' });
+      }
+
+      driver.companyName = nextCompany;
+      driver.companyHistory = Array.isArray(driver.companyHistory) ? driver.companyHistory : [];
+      driver.companyHistory.push({
+        fromCompany: previousCompany,
+        toCompany: nextCompany,
+        changedAt: new Date().toISOString(),
+      });
+
+      rebuildIndexes();
+      scheduleSaveState();
+      addNotification(
+        'Driver Company Reference Updated',
+        `${driver.name} (${driver.email}): "${previousCompany}" → "${nextCompany}"`
+      );
+
+      return sendJson(res, 200, {
+        message: `Driver company updated: "${previousCompany}" → "${nextCompany}".`,
+        user: driver,
       });
     }
 
@@ -1064,8 +1128,8 @@ const server = http.createServer(async (req, res) => {
       rebuildIndexes();
 
       const topMatchSummary = matchedDrivers.length
-        ? `Top Auto-Match: ${matchedDrivers[0].driverName} (${matchedDrivers[0].truckUnit}, ${matchedDrivers[0].currentCity}, Score ${matchedDrivers[0].matchScore})`
-        : 'Auto-Match scanned available drivers (no idle drivers in queue yet)';
+        ? `Top Auto-Match: ${matchedDrivers[0].driverName} (${matchedDrivers[0].companyName}, ${matchedDrivers[0].currentCity}, Score ${matchedDrivers[0].matchScore})`
+        : 'Auto-Match scanned available company-linked drivers';
 
       addNotification(
         `New Load Posted & Auto-Matched (${loadCode})`,
@@ -1090,21 +1154,44 @@ const server = http.createServer(async (req, res) => {
       const load = indexes.loadsByCode.get(code) || state.loads.find((l) => l.loadCode === code);
       if (!load) return sendJson(res, 404, { error: 'Load not found.' });
 
-      const carrierEmail = String(body.acceptedByEmail || '').trim().toLowerCase();
-      const carrierUser = carrierEmail ? indexes.usersByEmail.get(carrierEmail) : null;
-      const driverPhone = String(body.driverPhone || (carrierUser && carrierUser.phone) || '').trim();
+      const gate = requireRegisteredDriverWithCompany({
+        email: body.acceptedByEmail,
+        phone: body.driverPhone,
+        companyNameOverride: body.driverCompanyName,
+      });
+
+      if (!gate.ok) {
+        return sendJson(res, gate.code || 403, {
+          error: gate.error,
+          requiresCompanyReference: Boolean(gate.requiresCompanyReference),
+        });
+      }
+
+      const driverPhone = String(body.driverPhone || gate.driver.phone || '').trim();
       if (!driverPhone) {
         return sendJson(res, 400, { error: 'Driver phone number is required so it is sent when order is accepted.' });
       }
 
       const truckUnit = String(body.truckUnit || 'ZV-1023').trim();
       load.status = 'ACTIVE';
-      load.acceptedByCompany = String(body.acceptedByCompany || (carrierUser && carrierUser.companyName) || 'Carrier Fleet').trim();
-      load.acceptedByEmail = carrierEmail;
+      load.acceptedByCompany = gate.companyName;
+      load.acceptedDriverCompany = gate.companyName;
+      load.acceptedByEmail = gate.driver.email;
       load.acceptedTruckUnit = truckUnit;
-      load.acceptedDriverName = String(body.driverName || (carrierUser && carrierUser.name) || 'Assigned Driver').trim();
+      load.acceptedDriverName = gate.driver.name;
       load.acceptedDriverPhone = driverPhone;
       load.carrierNetPayout = load.freightRateAmount;
+      load.paymentAudit = {
+        loadCode: load.loadCode,
+        route: `${load.origin} -> ${load.destination}`,
+        companyName: gate.companyName,
+        driverName: gate.driver.name,
+        driverEmail: gate.driver.email,
+        driverPhone,
+        truckUnit,
+        payoutAmount: Number(load.carrierNetPayout || 0),
+        recordedAt: new Date().toISOString(),
+      };
 
       const matchedTruck = indexes.trucksByUnit.get(truckUnit.toLowerCase());
       if (matchedTruck) {
@@ -1114,14 +1201,15 @@ const server = http.createServer(async (req, res) => {
 
       rebuildIndexes();
       addNotification(
-        `Order Accepted • Driver Phone Sent (${load.loadCode})`,
-        `${load.acceptedDriverName} (${load.acceptedTruckUnit}) • Driver Phone: ${load.acceptedDriverPhone} • ${load.origin} → ${load.destination}`,
+        `Order Accepted • Company & Driver Locked (${load.loadCode})`,
+        `Company: ${gate.companyName} • Driver: ${gate.driver.name} (${driverPhone}) • Truck: ${truckUnit} • ${load.origin} → ${load.destination}`,
         true
       );
 
       return sendJson(res, 200, {
-        message: `Order ${load.loadCode} accepted. Driver phone ${load.acceptedDriverPhone} sent with Truck ${load.acceptedTruckUnit} & Driver ${load.acceptedDriverName}.`,
-        driverPhoneSent: load.acceptedDriverPhone,
+        message: `Order ${load.loadCode} accepted under Company "${gate.companyName}" & Driver "${gate.driver.name}" (${driverPhone}).`,
+        driverPhoneSent: driverPhone,
+        companyName: gate.companyName,
         load,
       });
     }
@@ -1155,12 +1243,16 @@ const server = http.createServer(async (req, res) => {
         }
       }
       rebuildIndexes();
-      addNotification(`Load Delivered (${load.loadCode})`, `${load.cargoItem} delivered to ${load.destination}.`);
+      addNotification(
+        `Load Delivered (${load.loadCode})`,
+        `${load.cargoItem} delivered to ${load.destination} • Payment Ref: ${load.acceptedDriverCompany || load.acceptedByCompany || '—'} / ${load.acceptedDriverName || '—'}.`
+      );
       return sendJson(res, 200, { message: `Load ${load.loadCode} marked as DELIVERED.`, load });
     }
 
     /**
-     * Add one or multiple trucks (supports single truck or bulk trucks array)
+     * Truck Owner fleet roster list only: stores truck #, driver name, driver phone for owner's own tracking.
+     * Does NOT create a DRIVER user account and does NOT grant load acceptance or receipt rights.
      */
     if (req.method === 'POST' && pathname === '/api/trucks') {
       const body = await parseJsonBody(req);
@@ -1177,30 +1269,36 @@ const server = http.createServer(async (req, res) => {
       const addedTrucks = [];
 
       for (const item of items) {
-        if (!item.truckUnit || !item.driverName) continue;
-        const truck = {
+        const truckUnit = String(item.truckUnit || '').trim();
+        const rosterDriverName = String(item.driverName || item.rosterDriverName || '').trim();
+        const rosterDriverPhone = String(item.driverPhone || item.rosterDriverPhone || '').trim();
+        if (!truckUnit || !rosterDriverName) continue;
+
+        const rosterEntry = {
           ownerCompany: String(item.ownerCompany || body.ownerCompany || (ownerUser && ownerUser.companyName) || 'Fleet Owner').trim(),
           ownerEmail,
-          truckUnit: String(item.truckUnit).trim(),
+          truckUnit,
           equipmentType: String(item.equipmentType || body.equipmentType || '53 ft Dry Van').trim(),
-          driverName: String(item.driverName).trim(),
-          driverPhone: String(item.driverPhone || '').trim(),
-          driverEmail: String(item.driverEmail || '').trim().toLowerCase(),
+          rosterDriverName,
+          rosterDriverPhone,
+          driverName: rosterDriverName,
+          driverPhone: rosterDriverPhone,
           currentCity: String(item.currentCity || '').trim(),
           preferredRoute: String(item.preferredRoute || '').trim(),
           restMode: Boolean(item.restMode),
           dutyStatus: String(item.dutyStatus || (item.restMode ? 'RESTING' : 'AVAILABLE')).toUpperCase(),
           activeLoadCode: null,
           feeFree3Months: feeFreeEligible,
+          rosterOnlyReference: true,
           updatedAt: new Date().toISOString(),
         };
 
         const existingIdx = state.trucks.findIndex(
-          (t) => String(t.truckUnit || '').trim().toLowerCase() === truck.truckUnit.toLowerCase()
+          (t) => String(t.truckUnit || '').trim().toLowerCase() === truckUnit.toLowerCase()
         );
-        if (existingIdx >= 0) state.trucks[existingIdx] = { ...state.trucks[existingIdx], ...truck };
-        else state.trucks.push(truck);
-        addedTrucks.push(truck);
+        if (existingIdx >= 0) state.trucks[existingIdx] = { ...state.trucks[existingIdx], ...rosterEntry };
+        else state.trucks.push(rosterEntry);
+        addedTrucks.push(rosterEntry);
       }
 
       if (!addedTrucks.length) {
@@ -1213,16 +1311,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         message:
           addedTrucks.length > 1
-            ? `${addedTrucks.length} trucks added/updated in your fleet.`
-            : `Truck ${addedTrucks[0].truckUnit} saved for ${addedTrucks[0].driverName}.`,
+            ? `${addedTrucks.length} fleet roster entries saved for your own portal view.`
+            : `Fleet roster entry ${addedTrucks[0].truckUnit} (${addedTrucks[0].rosterDriverName}) saved for your own portal view.`,
         trucks: addedTrucks,
       });
     }
 
-    /**
-     * Fleet monitoring endpoint: Truck Owner can monitor all own trucks, drivers, rest mode & city
-     * even when no loads come from the platform.
-     */
     const fleetStatusMatch = pathname.match(/^\/api\/trucks\/([^/]+)\/status$/);
     if (req.method === 'PATCH' && fleetStatusMatch) {
       const unitParam = decodeURIComponent(fleetStatusMatch[1]).trim().toLowerCase();
@@ -1241,8 +1335,14 @@ const server = http.createServer(async (req, res) => {
       if (body.dutyStatus) truck.dutyStatus = String(body.dutyStatus).toUpperCase();
       if (body.currentCity !== undefined) truck.currentCity = String(body.currentCity).trim();
       if (body.preferredRoute !== undefined) truck.preferredRoute = String(body.preferredRoute).trim();
-      if (body.driverName) truck.driverName = String(body.driverName).trim();
-      if (body.driverPhone) truck.driverPhone = String(body.driverPhone).trim();
+      if (body.driverName) {
+        truck.driverName = String(body.driverName).trim();
+        truck.rosterDriverName = truck.driverName;
+      }
+      if (body.driverPhone) {
+        truck.driverPhone = String(body.driverPhone).trim();
+        truck.rosterDriverPhone = truck.driverPhone;
+      }
       truck.updatedAt = new Date().toISOString();
 
       rebuildIndexes();
