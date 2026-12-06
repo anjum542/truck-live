@@ -141,7 +141,10 @@
 <body>
   <div class="wrap">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-      <div style="font-size:18px;font-weight:900;">ZOR<span style="color:var(--orange);">VIKO</span> App</div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <img src="/zorviko-logo.jpg" alt="ZORVIKO Logo" style="width:34px;height:34px;border-radius:8px;object-fit:cover;border:1px solid var(--border);flex-shrink:0;" />
+        <div style="font-size:18px;font-weight:900;">ZOR<span style="color:var(--orange);">VIKO</span> App</div>
+      </div>
       <div style="display:flex;gap:8px;">
         <a href="/" style="background:#132852;color:#93c5fd;padding:6px 10px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">🌐 Web</a>
         <a href="/receipt.html" style="background:#132852;color:#93c5fd;padding:6px 10px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;border:1px solid var(--border);">🧾 Receipts</a>
@@ -193,7 +196,7 @@
           <input id="appCompany" placeholder="Company Name" />
           <input id="appPhone" placeholder="Driver Phone Number" class="hidden" />
           <label class="field-label" for="appDocs" id="appDocLabel">Shipper Document (Tax ID / EIN / Business Reg #)</label>
-          <input id="appDocs" placeholder="e.g. EIN-12-3456789" />
+          <input id="appDocs" placeholder="e.g. EIN-12-3456789 or Shipper Reg #" />
         </div>
         <input id="appEmail" type="email" placeholder="Email Address" required />
         <input id="appPass" type="password" placeholder="Password" />
