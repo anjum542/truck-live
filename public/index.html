@@ -224,6 +224,13 @@
       padding: 10px 12px;
       margin-bottom: 8px;
     }
+    .reset-box {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 10px;
+    }
     .hidden { display: none !important; }
     .zv-hero-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   </style>
@@ -331,6 +338,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
         <button type="button" onclick="setAuthMode('LOGIN')" style="margin:0;flex:1 1 120px;">Login (Sign In)</button>
         <button type="button" class="btn-blue" onclick="setAuthMode('SIGNUP')" style="margin:0;flex:1 1 120px;">Sign Up</button>
+        <button type="button" class="btn-dark" onclick="toggleResetPasswordBox()" style="margin:0;flex:1 1 140px;">🔑 Reset Password</button>
       </div>
 
       <form id="authForm">
@@ -364,6 +372,16 @@
         <button type="submit" id="authSubmitBtn">Login to Shipper Portal</button>
       </form>
       <div id="authMsg" style="font-size:13px;"></div>
+
+      <div id="resetPasswordBox" class="reset-box hidden">
+        <h4 style="margin:0 0 8px 0;">🔑 Reset Forgotten Password</h4>
+        <div class="grid-2">
+          <div><input id="resetEmail" type="email" placeholder="Account Email (e.g. name@example.com)" /></div>
+          <div><input id="resetNewPass" type="password" placeholder="New Password (min 4 chars)" /></div>
+        </div>
+        <button type="button" class="btn-blue" onclick="submitPasswordReset()">Save New Password &amp; Login</button>
+        <div id="resetPassMsg" style="font-size:12px;margin-top:4px;"></div>
+      </div>
     </div>
 
     <div id="privateWorkspaceWrapper" class="hidden">
@@ -570,6 +588,62 @@
 
     function showsCommission() {
       return activePortal === 'SHIPPER' || activePortal === 'BROKER';
+    }
+
+    function toggleResetPasswordBox() {
+      const box = document.getElementById('resetPasswordBox');
+      box.classList.toggle('hidden');
+      const currentEmail = document.getElementById('authEmail').value.trim();
+      if (currentEmail && !document.getElementById('resetEmail').value.trim()) {
+        document.getElementById('resetEmail').value = currentEmail;
+      }
+    }
+
+    async function submitPasswordReset() {
+      const emailVal = document.getElementById('resetEmail').value.trim();
+      const newPassVal = document.getElementById('resetNewPass').value.trim();
+      const msgEl = document.getElementById('resetPassMsg');
+
+      if (!isCompleteEmail(emailVal)) {
+        msgEl.innerHTML = '<span style="color:var(--danger);">Please enter a valid email address.</span>';
+        return;
+      }
+      if (newPassVal.length < 4) {
+        msgEl.innerHTML = '<span style="color:var(--danger);">New password must be at least 4 characters.</span>';
+        return;
+      }
+
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailVal,
+          role: activePortal,
+          newPassword: newPassVal,
+          name: document.getElementById('authName').value,
+          companyName: document.getElementById('authCompany').value,
+          phone: document.getElementById('authPhone').value,
+          docs: document.getElementById('authDocsInput').value,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok) {
+        msgEl.innerHTML = `<span style="color:var(--danger);">${out.error || 'Could not reset password.'}</span>`;
+        return;
+      }
+
+      loggedInUser = {
+        ...(out.user || {}),
+        email: (out.user && out.user.email) || emailVal.toLowerCase(),
+        role: activePortal,
+        docsVerified: true,
+      };
+      msgEl.innerHTML = `<span style="color:var(--ok);">${out.message}</span>`;
+      document.getElementById('authEmail').value = loggedInUser.email;
+      document.getElementById('authPass').value = newPassVal;
+      syncPrivacyLockState();
+      switchSection('DASHBOARD');
+      await loadOverview();
     }
 
     function syncPrivacyLockState() {
