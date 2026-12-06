@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZORVIKO — Load Receipt, Payment Receipt &amp; QR Verification</title>
+  <title>ZORVIKO — Load Receipt &amp; QR Verification</title>
   <style>
     :root {
       --bg-main: #070e1d;
@@ -30,11 +30,11 @@
       font-family: Arial, sans-serif;
       background: var(--bg-main);
       color: var(--text);
-      padding: 14px;
+      padding: 12px;
     }
     .wrap {
       width: 100%;
-      max-width: 880px;
+      max-width: 780px;
       margin: 0 auto;
     }
     .top-bar {
@@ -42,12 +42,12 @@
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 14px;
+      gap: 8px;
+      margin-bottom: 10px;
     }
     .btn {
       display: inline-block;
-      padding: 8px 14px;
+      padding: 7px 12px;
       border-radius: 8px;
       font-size: 12px;
       font-weight: bold;
@@ -63,74 +63,118 @@
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 18px;
-      margin-bottom: 14px;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 10px;
     }
     .receipt-head {
       display: flex;
       justify-content: space-between;
-      align-items: flex-start;
+      align-items: center;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
       border-bottom: 1px solid var(--border);
-      padding-bottom: 14px;
-      margin-bottom: 14px;
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+    }
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1 1 260px;
+      min-width: 0;
+    }
+    .brand-logo {
+      width: 44px;
+      height: 44px;
+      border-radius: 8px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      color: #ffffff;
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+    .brand-title span {
+      color: var(--orange);
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .doc-badge {
+      background: var(--blue-1);
+      color: #ffffff;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: bold;
+      text-transform: uppercase;
     }
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
+      gap: 8px;
     }
-    @media (max-width: 640px) {
+    @media (max-width: 580px) {
       .grid-2 { grid-template-columns: minmax(0, 1fr); }
     }
     .info-box {
       background: var(--bg-soft);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      font-size: 13px;
-      line-height: 1.5;
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 12px;
+      line-height: 1.4;
       overflow-wrap: break-word;
     }
     .lbl {
-      font-size: 11px;
+      font-size: 10px;
       color: var(--muted);
       text-transform: uppercase;
       display: block;
       margin-bottom: 2px;
     }
     .val {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: bold;
       color: #ffffff;
     }
-    .qr-card {
+    .bottom-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .qr-box {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 10px;
       background: var(--bg-soft);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px;
-      margin-top: 14px;
-      flex-wrap: wrap;
+      border-radius: 10px;
+      padding: 8px 10px;
+      flex: 1 1 280px;
+      min-width: 0;
     }
     .total-box {
       background: #0b2454;
       border: 1px solid var(--orange);
-      border-radius: 12px;
-      padding: 14px;
-      margin-top: 14px;
+      border-radius: 10px;
+      padding: 10px 14px;
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
+      gap: 14px;
+      flex: 0 0 auto;
     }
     .total-amount {
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 900;
       color: var(--ok);
     }
@@ -138,35 +182,74 @@
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
-      margin-bottom: 14px;
+      margin-bottom: 8px;
     }
     .search-row input {
-      flex: 1 1 200px;
-      padding: 9px 11px;
+      flex: 1 1 180px;
+      padding: 8px 10px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: #172645;
       color: var(--text);
     }
+    @page {
+      size: A4 portrait;
+      margin: 8mm;
+    }
     @media print {
-      body { background: #ffffff; color: #000000; padding: 0; }
-      .no-print { display: none !important; }
-      .card, .info-box, .total-box, .qr-card {
-        background: #ffffff;
-        color: #000000;
-        border-color: #cccccc;
+      html, body {
+        width: 100%;
+        background: #ffffff !important;
+        color: #000000 !important;
+        padding: 0 !important;
+        margin: 0 !important;
       }
-      .val, .total-amount { color: #000000; }
+      .no-print { display: none !important; }
+      .wrap {
+        max-width: 100% !important;
+      }
+      .card, .info-box, .qr-box {
+        background: #ffffff !important;
+        color: #000000 !important;
+        border-color: #cbd5e1 !important;
+        padding: 8px 10px !important;
+        margin-bottom: 6px !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .total-box {
+        background: #0b2454 !important;
+        color: #ffffff !important;
+        border-color: #f97316 !important;
+        padding: 8px 12px !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .brand-title {
+        color: #0f172a !important;
+        font-size: 18px !important;
+      }
+      .val {
+        color: #000000 !important;
+        font-size: 12px !important;
+      }
+      .info-box {
+        font-size: 11px !important;
+        line-height: 1.3 !important;
+      }
+      .total-amount {
+        color: #6ee7b7 !important;
+        font-size: 18px !important;
+      }
     }
   </style>
-  <link rel="stylesheet" href="/zorviko-media.css" />
 </head>
 <body>
   <div class="wrap">
     <div class="top-bar no-print">
       <a href="/" class="btn">← Back to Dashboard</a>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-orange" onclick="window.print()">Print / Download PDF</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-orange" onclick="window.print()">Print / Save 1-Page PDF</button>
       </div>
     </div>
 
@@ -175,94 +258,87 @@
         <input id="codeInput" placeholder="Enter Load Code (e.g. ZV-784562)" />
         <button type="button" class="btn" onclick="loadReceiptFromInput()">Load Receipt</button>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-orange" onclick="setDocType('FREIGHT')">Order / Load Receipt (QR)</button>
-        <button type="button" class="btn" onclick="setDocType('PAYMENT')">Payment Receipt (QR)</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-orange" onclick="setDocType('FREIGHT')">Order / Load Receipt</button>
+        <button type="button" class="btn" onclick="setDocType('PAYMENT')">Payment Receipt</button>
         <button type="button" class="btn" onclick="setDocType('INVOICE')">Business Invoice</button>
       </div>
     </div>
 
     <div id="receiptCard" class="card">
       <div class="receipt-head">
-        <div class="zv-brand">
-          <img src="/zorviko-logo.jpg" alt="ZORVIKO Logo" class="zv-logo-img" />
+        <div class="brand-left">
+          <img src="/zorviko-logo.jpg" alt="ZORVIKO Logo" class="brand-logo" />
           <div>
-            <div class="zv-wordmark">ZOR<span>VIKO</span></div>
-            <div class="zv-tagline">Move • Connect • Grow</div>
-            <div id="docTitle" style="font-size:13px;font-weight:bold;color:#fdba74;margin-top:4px;">ORDER / LOAD RECEIPT</div>
+            <div class="brand-title">ZOR<span>VIKO</span></div>
+            <div class="brand-sub">Move • Connect • Grow</div>
           </div>
         </div>
-        <div style="text-align:right;font-size:12px;color:var(--muted);">
-          <div>Load Code: <b id="rCode" style="color:#ffffff;">—</b></div>
-          <div>Status: <b id="rStatus" style="color:var(--ok);">—</b></div>
-          <div>Date Format: <b style="color:#ffffff;">MM/DD/YYYY</b></div>
+        <div style="text-align:right;">
+          <div id="docTitle" class="doc-badge">LOAD RECEIPT</div>
+          <div style="font-size:11px;color:var(--muted);margin-top:4px;">
+            ID: <b id="rCode" style="color:inherit;">—</b> • Status: <b id="rStatus" style="color:var(--ok);">—</b>
+          </div>
         </div>
       </div>
 
-      <div id="receiptError" style="color:#f87171;font-size:13px;margin-bottom:10px;"></div>
+      <div id="receiptError" style="color:#f87171;font-size:12px;margin-bottom:6px;"></div>
 
       <div class="grid-2">
         <div class="info-box">
-          <span class="lbl">Shipper / Posting Company</span>
+          <span class="lbl">Shipper / Company</span>
           <div class="val" id="rCompany">—</div>
-          <div style="margin-top:6px;"><span class="lbl">Cargo Item &amp; Weight</span><span id="rCargo">—</span></div>
+          <div><span class="lbl" style="display:inline;">Cargo:</span> <span id="rCargo">—</span></div>
         </div>
 
         <div class="info-box">
-          <span class="lbl">Pickup &amp; Delivery Schedule</span>
-          <div>Pickup Date: <b id="rPickupDate">—</b> • Time: <b id="rPickupTime">—</b></div>
-          <div style="margin-top:6px;">Equipment: <b id="rEquip">—</b> • Mode: <b id="rMode">—</b></div>
+          <span class="lbl">Pickup &amp; Equipment</span>
+          <div>Pickup: <b id="rPickupDate">—</b> • <b id="rPickupTime">—</b></div>
+          <div>Truck: <b id="rEquip">—</b> • Mode: <b id="rMode">—</b></div>
         </div>
 
         <div class="info-box">
-          <span class="lbl">Origin (Locked Route)</span>
-          <div class="val" id="rOrigin">—</div>
+          <span class="lbl">Origin &amp; Destination</span>
+          <div>From: <b id="rOrigin">—</b></div>
+          <div>To: <b id="rDest">—</b> • <b id="rMiles">—</b> (<span id="rKm">—</span> km)</div>
         </div>
 
         <div class="info-box">
-          <span class="lbl">Destination &amp; Locked Miles</span>
-          <div class="val" id="rDest">—</div>
-          <div style="margin-top:4px;font-size:12px;color:var(--muted);">Distance: <b id="rMiles">—</b> (<span id="rKm">—</span> km)</div>
-        </div>
-
-        <div class="info-box">
-          <span class="lbl">Rate Breakdown (Locked at Posting)</span>
-          <div>Transportation Rate: <b id="rFreight">—</b> (<span id="rRatePerMile">—</span>/mi)</div>
-          <div>Platform Commission (<span id="rCommPct">—</span>%): <b id="rCommAmt">—</b></div>
-        </div>
-
-        <div class="info-box">
-          <span class="lbl">Payment &amp; Driver Accountability</span>
-          <div>Driver Company Ref: <b id="rDriverCompany" style="color:#fdba74;">—</b></div>
-          <div>Registered Driver: <b id="rDriver">—</b> • Phone: <b id="rPhone">—</b></div>
-          <div>Truck #: <b id="rTruck">—</b> • Current City: <b id="rCity">—</b></div>
+          <span class="lbl">Driver &amp; Company Accountability</span>
+          <div>Company: <b id="rDriverCompany" style="color:#fdba74;">—</b></div>
+          <div>Driver: <b id="rDriver">—</b> • Phone: <b id="rPhone">—</b> • Truck: <b id="rTruck">—</b></div>
         </div>
       </div>
 
-      <div class="info-box" style="margin-top:12px;background:#0c1b38;border-color:#29467a;">
-        <span class="lbl">Payment &amp; Statement Audit Trail</span>
-        <div id="rStatementNote" style="font-size:12px;color:#cbd5e1;">—</div>
-      </div>
-
-      <div class="qr-card">
-        <canvas id="receiptQrCanvas" width="96" height="96" style="background:#ffffff;padding:4px;border-radius:8px;flex-shrink:0;"></canvas>
-        <div style="font-size:12px;line-height:1.5;min-width:0;flex:1 1 220px;">
-          <b id="qrDocBadge" style="color:#fdba74;">ORDER / LOAD RECEIPT QR</b><br/>
-          <div id="qrPayloadSummary" style="color:#ffffff;font-weight:bold;margin-top:2px;">—</div>
-          <div id="qrVerifyUrl" style="color:var(--muted);font-size:11px;word-break:break-all;margin-top:2px;">—</div>
-        </div>
-      </div>
-
-      <div class="total-box">
+      <div class="info-box" style="margin-top:8px;">
+        <span class="lbl">Rate &amp; Audit Reference</span>
         <div>
-          <div style="font-size:12px;color:#cbd5e1;" id="rTotalLabel">Total Locked Amount</div>
-          <div style="font-size:11px;color:var(--muted);">Locked load &amp; payment figures preserved without recalculation drift.</div>
+          Freight: <b id="rFreight">—</b> (<span id="rRatePerMile">—</span>/mi) •
+          Commission (<span id="rCommPct">—</span>%): <b id="rCommAmt">—</b> •
+          City: <b id="rCity">—</b>
         </div>
-        <div class="total-amount" id="rTotal">$0.00</div>
+        <div id="rStatementNote" style="font-size:11px;color:var(--muted);margin-top:2px;">—</div>
+      </div>
+
+      <div class="bottom-row">
+        <div class="qr-box">
+          <canvas id="receiptQrCanvas" width="76" height="76" style="background:#ffffff;padding:3px;border-radius:6px;flex-shrink:0;"></canvas>
+          <div style="font-size:11px;line-height:1.35;min-width:0;flex:1 1 180px;">
+            <b id="qrDocBadge" style="color:#fdba74;">VERIFICATION QR CODE</b>
+            <div id="qrPayloadSummary" style="font-weight:bold;overflow-wrap:break-word;">—</div>
+            <div id="qrVerifyUrl" style="color:var(--muted);font-size:10px;overflow-wrap:break-word;">—</div>
+          </div>
+        </div>
+
+        <div class="total-box">
+          <div>
+            <div style="font-size:11px;color:#cbd5e1;" id="rTotalLabel">TOTAL AMOUNT</div>
+            <div style="font-size:10px;color:#93c5fd;">Single-Page Verified Record</div>
+          </div>
+          <div class="total-amount" id="rTotal">$0.00</div>
+        </div>
       </div>
     </div>
-
-    <div class="zv-footer-slogan">Move More. <span>Earn More.</span></div>
   </div>
 
   <script>
@@ -339,9 +415,9 @@
       const payload = `ZORVIKO|${docType}|${r.loadCode}|${dateText}|${r.miles || 0}mi|${driverComp}|${driverName}|$${amountNum.toFixed(2)}|${verifyUrl}`;
 
       document.getElementById('qrDocBadge').textContent =
-        docType === 'PAYMENT' ? 'PAYMENT RECEIPT QR CODE' : 'ORDER / LOAD RECEIPT QR CODE';
+        docType === 'PAYMENT' ? 'PAYMENT RECEIPT QR' : 'LOAD RECEIPT QR';
       document.getElementById('qrPayloadSummary').textContent =
-        `${r.loadCode} • ${dateText} • $${amountNum.toFixed(2)} • ${driverComp} (${driverName})`;
+        `${r.loadCode} • ${dateText} • $${amountNum.toFixed(2)} • ${driverComp}`;
       document.getElementById('qrVerifyUrl').textContent = verifyUrl;
       drawQrMatrix(document.getElementById('receiptQrCanvas'), payload);
     }
@@ -349,7 +425,7 @@
     function setDocType(type) {
       currentDocType = type;
       const titles = {
-        FREIGHT: 'ORDER / LOAD RECEIPT',
+        FREIGHT: 'LOAD RECEIPT',
         PAYMENT: 'PAYMENT RECEIPT',
         INVOICE: 'BUSINESS INVOICE',
       };
@@ -374,7 +450,7 @@
       const milesNum = Number(r.miles ?? r.milesDriven ?? 0);
       const kmNum = Number(r.kilometers ?? Math.round(milesNum * 1.60934));
       document.getElementById('rOrigin').textContent = r.origin || '—';
-      document.getElementById('rDest').textContent = `${r.destination || '—'} (${milesNum} mi)`;
+      document.getElementById('rDest').textContent = r.destination || '—';
       document.getElementById('rMiles').textContent = `${milesNum} mi`;
       document.getElementById('rKm').textContent = `${kmNum}`;
 
@@ -399,17 +475,12 @@
 
       const note =
         r.paymentReference?.statementNote ||
-        `Payment for Load ${r.loadCode} (${r.origin} -> ${r.destination}) under Company "${driverCompany}" and Driver "${r.acceptedDriverName || '—'}".`;
+        `Load ${r.loadCode} (${r.origin} -> ${r.destination}) • Company: ${driverCompany} • Driver: ${r.acceptedDriverName || '—'}.`;
       document.getElementById('rStatementNote').textContent = note;
 
-      let activeAmount = totalNum;
-      if (currentDocType === 'PAYMENT') {
-        document.getElementById('rTotalLabel').textContent = 'Carrier / Payout Amount';
-        activeAmount = payoutNum;
-      } else {
-        document.getElementById('rTotalLabel').textContent = 'Total Locked Amount';
-        activeAmount = totalNum;
-      }
+      const activeAmount = currentDocType === 'PAYMENT' ? payoutNum : totalNum;
+      document.getElementById('rTotalLabel').textContent =
+        currentDocType === 'PAYMENT' ? 'PAYOUT AMOUNT' : 'TOTAL AMOUNT';
       document.getElementById('rTotal').textContent = `$${activeAmount.toFixed(2)}`;
       updateReceiptQr(r, currentDocType, activeAmount, dateText);
     }
