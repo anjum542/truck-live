@@ -5,372 +5,101 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ZORVIKO — Combined Dispatch &amp; Payment Receipt</title>
   <style>
-    :root {
-      --bg-main: #070e1d;
-      --bg-card: #0e182d;
-      --bg-soft: #13213d;
-      --bg-input: #172645;
-      --border: #23365e;
-      --blue-1: #0b4fd6;
-      --orange: #f97316;
-      --text: #f8fafc;
-      --muted: #9fb0cc;
-      --ok: #34d399;
-      --danger: #f87171;
-    }
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body {
-      width: 100%;
-      max-width: 100%;
-      overflow-x: hidden;
-      margin: 0;
-      padding: 14px;
-      font-family: Arial, sans-serif;
-      background: var(--bg-main);
-      color: var(--text);
-    }
-    .wrap {
-      width: 100%;
-      max-width: 860px;
-      margin: 0 auto;
-    }
-    .top-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .brand img {
-      width: 44px;
-      height: 44px;
-      border-radius: 10px;
-      object-fit: cover;
-      border: 1px solid var(--border);
-    }
-    .nav-links {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .nav-links a, .nav-links button {
-      width: auto;
-      margin: 0;
-      padding: 8px 12px;
-      border-radius: 8px;
-      font-size: 12px;
-      font-weight: bold;
-      text-decoration: none;
-      cursor: pointer;
-      border: 1px solid var(--border);
-    }
-    .link-blue { background: #132852; color: #93c5fd; }
-    .btn-orange { background: var(--orange); color: #fff; border: none !important; }
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-      margin-bottom: 14px;
-    }
-    .search-row {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .search-row input {
-      flex: 1 1 220px;
-      margin: 0;
-      padding: 10px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      color: var(--text);
-    }
-    .search-row button {
-      width: auto;
-      margin: 0;
-      padding: 10px 16px;
-      border-radius: 8px;
-      border: none;
-      background: var(--orange);
-      color: #fff;
-      font-weight: bold;
-      cursor: pointer;
-    }
-    .rc-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      padding-bottom: 12px;
-      margin-bottom: 14px;
-      border-bottom: 1px solid var(--border);
-    }
-    .rc-brand-box {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .rc-brand-box img {
-      width: 46px;
-      height: 46px;
-      border-radius: 10px;
-      object-fit: cover;
-      border: 1px solid var(--border);
-    }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
-    }
-    @media (max-width: 640px) {
-      .grid-2 { grid-template-columns: minmax(0, 1fr); }
-    }
-    .info-box {
-      background: var(--bg-soft);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      font-size: 13px;
-      line-height: 1.55;
-    }
-    .info-box h4 {
-      margin: 0 0 6px 0;
-      color: #fdba74;
-      font-size: 13px;
-    }
-    .total-highlight {
-      font-size: 18px;
-      font-weight: 800;
-      color: var(--ok);
-    }
-    .qr-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 12px;
-      background: #0b2454;
-      border: 1px solid var(--blue-1);
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 12px;
-      color: #e2e8f0;
-    }
-    .qr-wrap {
-      background: #ffffff;
-      padding: 6px;
-      border-radius: 8px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .hidden { display: none !important; }
-    @media print {
-      body { background: #fff; color: #000; padding: 0; }
-      .no-print { display: none !important; }
-      .card, .info-box, .qr-footer {
-        background: #fff;
-        color: #000;
-        border-color: #cbd5e1;
-      }
-      .total-highlight { color: #000; }
-    }
+    body { font-family: Arial, sans-serif; background: #070e1d; color: #f8fafc; margin: 0; padding: 18px; }
+    .box { max-width: 680px; margin: 0 auto; background: #0e182d; border: 1px solid #23365e; border-radius: 14px; padding: 20px; }
+    .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid #23365e; padding-bottom: 14px; margin-bottom: 14px; }
+    .sec { background: #13213d; border: 1px solid #23365e; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; font-size: 13px; line-height: 1.6; }
+    .sec-title { font-weight: bold; color: #fdba74; margin-bottom: 6px; }
+    .note-qr { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #13213d; border: 1px solid #23365e; border-radius: 10px; padding: 12px 14px; font-size: 12px; }
+    .btn { background: #f97316; color: #fff; border: none; padding: 9px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; margin-right: 8px; }
   </style>
+  <link rel="stylesheet" href="/zorviko-media.css" />
 </head>
 <body>
-  <div class="wrap">
-    <div class="top-bar no-print">
-      <div class="brand">
-        <img src="/zorviko-logo.jpg" alt="ZORVIKO Logo" />
-        <div>
-          <div style="font-size:18px;font-weight:900;">ZOR<span style="color:var(--orange);">VIKO</span> Receipt</div>
-          <div style="font-size:11px;color:var(--muted);">Shipper + Load + Driver Combined Record</div>
-        </div>
-      </div>
-
-      <div class="nav-links">
-        <a href="/" class="link-blue">🌐 Web</a>
-        <a href="/app.html" class="link-blue">📱 Mobile App</a>
-        <button type="button" class="btn-orange" onclick="window.print()">🖨️ Print Receipt</button>
-      </div>
-    </div>
-
-    <div class="card no-print">
-      <form class="search-row" onsubmit="handleReceiptSearch(event)">
-        <input id="receiptCodeInput" placeholder="Enter Load Code (e.g. ZV-784562)" required />
-        <button type="submit">Load Receipt</button>
-      </form>
-      <div id="receiptError" style="font-size:12px;color:var(--danger);margin-top:8px;"></div>
-    </div>
-
-    <div id="receiptCard" class="card hidden">
-      <div class="rc-header">
-        <div class="rc-brand-box">
-          <img src="/zorviko-logo.jpg" alt="ZORVIKO Logo" />
-          <div>
-            <div style="font-size:16px;font-weight:900;">ZOR<span style="color:var(--orange);">VIKO</span></div>
-            <h2 style="margin:2px 0 0 0;font-size:18px;" id="rcLoadCode">ZV-000000</h2>
-            <div style="font-size:12px;color:var(--muted);" id="rcStatus">Status: NEW</div>
-          </div>
-        </div>
-        <div class="total-highlight" id="rcTotalRate">$0.00</div>
-      </div>
-
-      <div class="grid-2">
-        <div class="info-box">
-          <h4>📦 Shipper &amp; Load Details</h4>
-          <div><b>Shipper Company:</b> <span id="rcShipper">—</span></div>
-          <div><b>Posted By:</b> <span id="rcPostedBy">—</span></div>
-          <div><b>Cargo:</b> <span id="rcCargo">—</span></div>
-          <div><b>Route:</b> <span id="rcRoute">—</span></div>
-          <div><b>Pickup:</b> <span id="rcPickup">—</span></div>
-          <div><b>Weight &amp; Truck:</b> <span id="rcEquip">—</span></div>
-        </div>
-
-        <div class="info-box">
-          <h4>🛣️ Driver &amp; Payment Summary</h4>
-          <div><b>Driver Name:</b> <span id="rcDriverName">Pending</span></div>
-          <div><b>Driver Company Ref:</b> <span id="rcDriverCompany">Pending</span></div>
-          <div><b>Driver Phone:</b> <span id="rcDriverPhone">Pending</span></div>
-          <div><b>Truck Unit #:</b> <span id="rcTruckUnit">Pending</span></div>
-          <div><b>Distance:</b> <span id="rcMiles">0 mi</span></div>
-          <div><b>Payment Details:</b> <span id="rcRates">$0.00</span></div>
-        </div>
-      </div>
-
-      <div class="qr-footer">
-        <div id="rcStatementNote" style="flex:1 1 260px;"></div>
-        <div class="qr-wrap" title="Scan for ZORVIKO Receipt Verification">
-          <canvas id="rcQrCanvas" width="84" height="84"></canvas>
-        </div>
-      </div>
-    </div>
-  </div>
-
+  <div class="box" id="receiptBox">Loading receipt...</div>
   <script>
-    function drawQrMatrix(canvas, text) {
-      const ctx = canvas.getContext('2d');
-      const size = 21;
-      const cell = Math.floor(canvas.width / size);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#070e1d';
+    (async () => {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('code') || 'ZV-784562';
+      const urlRole = (params.get('role') || '').toUpperCase();
+      const box = document.getElementById('receiptBox');
 
-      const isFinder = (r, c) =>
-        (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
-
-      let hash = 2166136261;
-      for (let i = 0; i < text.length; i++) {
-        hash ^= text.charCodeAt(i);
-        hash = Math.imul(hash, 16777619);
-      }
-
-      for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
-          if (isFinder(r, c)) {
-            const border = r === 0 || r === 6 || c === 0 || c === 6 ||
-              (r >= size - 7 && (r === size - 7 || r === size - 1 || c === 0 || c === 6)) ||
-              (c >= size - 7 && (r === 0 || r === 6 || c === size - 7 || c === size - 1));
-            const center = (r >= 2 && r <= 4 && c >= 2 && c <= 4) ||
-              (r >= size - 5 && r <= size - 3 && c >= 2 && c <= 4) ||
-              (r >= 2 && r <= 4 && c >= size - 5 && c <= size - 3);
-            if (border || center) {
-              ctx.fillRect(c * cell, r * cell, cell, cell);
-            }
-          } else {
-            const bit = ((hash >>> ((r * size + c) % 31)) ^ (r * 13 + c * 7)) & 1;
-            if (bit) ctx.fillRect(c * cell, r * cell, cell, cell);
-          }
-        }
-      }
-    }
-
-    async function fetchAndRenderReceipt(code) {
-      const cleanCode = String(code || '').trim();
-      const errEl = document.getElementById('receiptError');
-      const cardEl = document.getElementById('receiptCard');
-      errEl.textContent = '';
-
-      if (!cleanCode) return;
-
-      const res = await fetch(`/api/receipt/${encodeURIComponent(cleanCode)}`);
-      const data = await res.json();
-
-      if (!res.ok || !data.receipt) {
-        cardEl.classList.add('hidden');
-        errEl.textContent = data.error || 'Receipt not found.';
+      const queryRole = urlRole ? `?role=${encodeURIComponent(urlRole)}` : '';
+      const res = await fetch(`/api/receipt/${encodeURIComponent(code)}${queryRole}`);
+      const out = await res.json();
+      if (!res.ok || !out.receipt) {
+        box.innerHTML = `<p style="color:#f87171;">${out.error || 'Receipt not found.'}</p>`;
         return;
       }
 
-      const r = data.receipt;
-      const params = new URLSearchParams(window.location.search);
-      const viewerRole = String(params.get('role') || '').toUpperCase();
-      const hideCommission = viewerRole === 'DRIVER' || viewerRole === 'TRUCK_OWNER';
+      const r = out.receipt;
+      const viewerRole = urlRole || String(r.postedByRole || 'SHIPPER').toUpperCase();
+      const isCarrierSide = viewerRole === 'DRIVER' || viewerRole === 'TRUCK_OWNER';
 
-      const freight = Number(r.freightRateAmount || 0).toFixed(2);
-      const comm = Number(r.commissionAmount || 0).toFixed(2);
-      const total = Number(r.totalRateAmount || r.freightRateAmount || 0).toFixed(2);
-      const payout = Number(r.carrierNetPayout || r.freightRateAmount || 0).toFixed(2);
+      const baseFreight = Number(r.carrierNetPayout || r.freightRateAmount || 0);
+      const feeRate = viewerRole === 'BROKER' ? 0.03 : 0.07;
+      const calculatedFee = Number((baseFreight * feeRate).toFixed(2));
+      const calculatedTotal = Number((baseFreight + calculatedFee).toFixed(2));
 
-      document.getElementById('rcLoadCode').textContent = `Receipt • ${r.loadCode}`;
-      document.getElementById('rcStatus').textContent = `Status: ${r.status || 'NEW'} • Type: ${r.loadMode || 'Full Load'}`;
+      const carrierFreight = baseFreight.toFixed(2);
+      const commissionAmt = (Number(r.commissionAmount) > 0 ? Number(r.commissionAmount) : calculatedFee).toFixed(2);
+      const shipperTotal = (Number(r.totalRateAmount) > baseFreight ? Number(r.totalRateAmount) : calculatedTotal).toFixed(2);
+      const pctLabel = viewerRole === 'BROKER' ? '3%' : '7%';
 
-      if (hideCommission) {
-        document.getElementById('rcTotalRate').textContent = `Payout: $${payout}`;
-        document.getElementById('rcRates').textContent = `Carrier Freight $${payout}`;
-      } else {
-        document.getElementById('rcTotalRate').textContent = `Total: $${total}`;
-        document.getElementById('rcRates').textContent = `Freight $${freight} + Fee $${comm}`;
-      }
+      const headlineRight = isCarrierSide
+        ? `<div style="font-size:20px;font-weight:800;color:#34d399;">Payout: $${carrierFreight}</div>`
+        : `<div style="font-size:20px;font-weight:800;color:#34d399;">Total: $${shipperTotal}</div>`;
 
-      document.getElementById('rcShipper').textContent = r.companyName || '—';
-      document.getElementById('rcPostedBy').textContent = `${r.postedByEmail || '—'} (${r.postedByRole || 'SHIPPER'})`;
-      document.getElementById('rcCargo').textContent = r.cargoItem || r.cargoType || 'General Freight';
-      document.getElementById('rcRoute').textContent = `${r.origin} → ${r.destination}`;
-      document.getElementById('rcPickup').textContent = `${r.pickupDateFormatted || r.pickupDate || '—'} at ${r.pickupTime || '—'}`;
-      document.getElementById('rcEquip').textContent = `${Number(r.weightLbs || 0).toLocaleString()} lbs • ${r.equipmentType || '53 ft Dry Van'}`;
+      const paymentLine = isCarrierSide
+        ? `Carrier Freight: <b>$${carrierFreight}</b>`
+        : `Freight: <b>$${carrierFreight}</b> + Fee (${pctLabel}): <b>$${commissionAmt}</b>`;
 
-      document.getElementById('rcDriverName').textContent = r.acceptedDriverName || 'Pending';
-      document.getElementById('rcDriverCompany').textContent = r.acceptedDriverCompany || r.acceptedByCompany || 'Pending';
-      document.getElementById('rcDriverPhone').textContent = r.acceptedDriverPhone || 'Pending';
-      document.getElementById('rcTruckUnit').textContent = r.acceptedTruckUnit || 'Pending';
-      document.getElementById('rcMiles').textContent = `${Number(r.miles || 0).toLocaleString()} mi (${Number(r.kilometers || 0).toLocaleString()} km)`;
+      const qrPayload = encodeURIComponent(r.paymentReference?.statementNote || r.loadCode);
 
-      const noteText =
-        r.paymentReference?.statementNote ||
-        `ZORVIKO ${r.loadCode}: Shipper (${r.companyName}) • Route (${r.origin} → ${r.destination}) • Driver (${r.acceptedDriverName || 'Pending'}).`;
+      box.innerHTML = `
+        <div class="top">
+          <div class="zv-brand">
+            <img src="/zorviko-logo.jpg" alt="ZORVIKO Logo" class="zv-logo-img" />
+            <div>
+              <div class="zv-wordmark">ZOR<span>VIKO</span></div>
+              <div style="font-size:16px;font-weight:bold;margin-top:2px;">Receipt • ${r.loadCode}</div>
+              <div style="font-size:12px;color:#9fb0cc;">Status: ${r.status} • Type: ${r.loadMode || 'Full Load'}</div>
+            </div>
+          </div>
+          ${headlineRight}
+        </div>
 
-      document.getElementById('rcStatementNote').textContent = `ZORVIKO • ${noteText}`;
-      drawQrMatrix(document.getElementById('rcQrCanvas'), `ZORVIKO|${r.loadCode}|${r.origin}|${r.destination}|${total}`);
+        <div class="sec">
+          <div class="sec-title">📦 Shipper &amp; Load Details</div>
+          <div>Shipper Company: <b>${r.companyName || '—'}</b></div>
+          <div>Posted By: <b>${r.postedByEmail || '—'}</b> (${r.postedByRole || 'SHIPPER'})</div>
+          <div>Cargo: <b>${r.cargoItem || '—'}</b></div>
+          <div>Route: <b>${r.origin} → ${r.destination}</b></div>
+          <div>Pickup: <b>${r.pickupDateFormatted || ''} at ${r.pickupTime || ''}</b></div>
+          <div>Weight &amp; Truck: <b>${Number(r.weightLbs || 0).toLocaleString()} lbs • ${r.equipmentType || '—'}</b></div>
+        </div>
 
-      cardEl.classList.remove('hidden');
-    }
+        <div class="sec">
+          <div class="sec-title">🚚 Driver &amp; Payment Summary</div>
+          <div>Driver Name: <b>${r.acceptedDriverName || 'Pending'}</b></div>
+          <div>Driver Company Ref: <b>${r.acceptedDriverCompany || 'Pending'}</b></div>
+          <div>Driver Phone: <b>${r.acceptedDriverPhone || 'Pending'}</b></div>
+          <div>Truck Unit #: <b>${r.acceptedTruckUnit || 'Pending'}</b></div>
+          <div>Distance: <b>${r.miles || 0} mi (${r.kilometers || 0} km)</b></div>
+          <div>Payment Details: ${paymentLine}</div>
+        </div>
 
-    function handleReceiptSearch(e) {
-      e.preventDefault();
-      const val = document.getElementById('receiptCodeInput').value.trim();
-      const url = new URL(window.location.href);
-      url.searchParams.set('code', val);
-      window.history.replaceState({}, '', url.toString());
-      fetchAndRenderReceipt(val);
-    }
+        <div class="note-qr">
+          <div>${r.paymentReference?.statementNote || ''}</div>
+          <img src="https://api.qrserver.com/v1/create-qr-code/?size=92x92&data=${qrPayload}" alt="Receipt QR" style="border-radius:6px;background:#fff;padding:4px;" />
+        </div>
 
-    const params = new URLSearchParams(window.location.search);
-    const initialCode = params.get('code') || 'ZV-784562';
-    document.getElementById('receiptCodeInput').value = initialCode;
-    fetchAndRenderReceipt(initialCode);
+        <div style="margin-top:14px;">
+          <button type="button" class="btn" onclick="window.print()">Print / Save PDF</button>
+          <button type="button" class="btn" style="background:#1c2e52;" onclick="window.close()">Close</button>
+        </div>
+      `;
+    })();
   </script>
 </body>
 </html>
