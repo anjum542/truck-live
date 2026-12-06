@@ -97,13 +97,21 @@
       margin-bottom: 12px;
     }
     .privacy-box {
-      background: #1a1025;
-      border: 1px solid var(--orange);
+      background: var(--bg-card);
+      border: 1px solid var(--border);
       border-radius: 12px;
       padding: 10px 12px;
       margin-bottom: 12px;
       font-size: 12px;
+      color: var(--muted);
       line-height: 1.45;
+    }
+    label.field-label {
+      display: block;
+      font-size: 11px;
+      font-weight: bold;
+      color: #cbd5e1;
+      margin-bottom: 4px;
     }
     input, select, button {
       width: 100%;
@@ -166,11 +174,11 @@
         <button type="button" class="nav-tab locked-tab" data-sec="RECEIPTS" onclick="switchAppSection('RECEIPTS')">🔒 Receipts</button>
         <button type="button" id="appBellBtn" class="bell-btn bell-on" onclick="toggleAppBell()">🔔 Accept Alert: ON</button>
       </div>
-      <div id="appSessionStatus" style="font-size:12px;color:var(--muted);">🔒 Locked — Sign In Required</div>
+      <div id="appSessionStatus" style="font-size:12px;color:var(--muted);">🔒 Locked — Shipper Portal</div>
     </div>
 
     <div id="appPrivacyBox" class="privacy-box">
-      🔒 <b>Confidential Account Isolation:</b> Your loads, pricing, and commission are visible only inside your own signed-in account.
+      Every account is private. Please use your own portal only. Thank you.
     </div>
 
     <div id="appSecAuth" class="card">
@@ -183,8 +191,9 @@
         <div id="appSignupFields" class="hidden">
           <input id="appName" placeholder="Full Name" />
           <input id="appCompany" placeholder="Company Name" />
-          <input id="appPhone" placeholder="Phone Number (for Driver)" class="hidden" />
-          <input id="appDocs" placeholder="Portal Document ID" />
+          <input id="appPhone" placeholder="Driver Phone Number" class="hidden" />
+          <label class="field-label" for="appDocs" id="appDocLabel">Shipper Document (Tax ID / EIN / Business Reg #)</label>
+          <input id="appDocs" placeholder="e.g. EIN-12-3456789" />
         </div>
         <input id="appEmail" type="email" placeholder="Email Address" required />
         <input id="appPass" type="password" placeholder="Password" />
@@ -195,7 +204,7 @@
 
     <div id="appPrivateArea" class="hidden">
       <div id="appSecDashboard" class="card">
-        <h3 style="margin-top:0;" id="appDashTitle">My Account Loads</h3>
+        <h3 style="margin-top:0;" id="appDashTitle">My Loads</h3>
         <div id="appLoadsList"></div>
       </div>
 
@@ -220,6 +229,31 @@
       DRIVER: 'Driver Portal',
     };
 
+    const appPortalDocs = {
+      SHIPPER: {
+        label: 'Shipper Document (Tax ID / EIN / Business Reg #)',
+        placeholder: 'e.g. EIN-12-3456789 or Shipper Reg #',
+      },
+      BROKER: {
+        label: 'Broker Document (MC / DOT / Freight Broker Authority #)',
+        placeholder: 'e.g. MC-987654 or DOT-112233',
+      },
+      TRUCK_OWNER: {
+        label: 'Truck Owner Document (Fleet DOT / Truck Registration #)',
+        placeholder: 'e.g. DOT-554433 or Fleet Reg #',
+      },
+      DRIVER: {
+        label: 'Driver Document (CDL / Commercial Driver License #)',
+        placeholder: 'e.g. CDL-TX-889922',
+      },
+    };
+
+    function applyAppPortalDocField() {
+      const cfg = appPortalDocs[appPortal] || appPortalDocs.SHIPPER;
+      document.getElementById('appDocLabel').textContent = cfg.label;
+      document.getElementById('appDocs').placeholder = cfg.placeholder;
+    }
+
     function syncAppLock() {
       const authed = Boolean(appUser && appUser.email);
       document.getElementById('appPrivacyBox').classList.toggle('hidden', authed);
@@ -243,6 +277,7 @@
       });
       document.getElementById('appAuthHeading').textContent = `${appPortalNames[role]} — Login / Sign Up`;
       document.getElementById('appPhone').classList.toggle('hidden', role !== 'DRIVER');
+      applyAppPortalDocField();
       setAppMode('LOGIN');
       syncAppLock();
       switchAppSection('AUTH');
@@ -252,6 +287,7 @@
       appMode = mode;
       const isSignup = mode === 'SIGNUP';
       document.getElementById('appSignupFields').classList.toggle('hidden', !isSignup);
+      if (isSignup) applyAppPortalDocField();
       document.getElementById('appAuthSubmit').textContent = isSignup
         ? `Sign Up & Open ${appPortalNames[appPortal]}`
         : `Login to ${appPortalNames[appPortal]}`;
@@ -259,7 +295,7 @@
 
     function switchAppSection(sec) {
       if (sec !== 'AUTH' && !(appUser && appUser.email)) {
-        alert('Please Login or Sign Up first.');
+        alert('Every account is private. Please use your own portal and sign in first.');
         sec = 'AUTH';
       }
       document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.sec === sec));
@@ -326,7 +362,7 @@
               </div>
             </div>
           `).join('')
-        : '<div style="color:var(--muted);font-size:12px;">No loads in your private account yet.</div>';
+        : '<div style="color:var(--muted);font-size:12px;">No loads in your account yet.</div>';
 
       document.getElementById('appReceiptsList').innerHTML = appLoads.length
         ? appLoads.map((l) => `
@@ -356,6 +392,7 @@
       await loadAppData();
     }
 
+    applyAppPortalDocField();
     setAppMode('LOGIN');
     syncAppLock();
   </script>
