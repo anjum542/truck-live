@@ -151,7 +151,7 @@
       </div>
     </div>
 
-    <div class="portals-4">
+    <div class="portals-4" id="appPortalSelector">
       <div class="portal-box active" data-role="SHIPPER" onclick="openAppPortal('SHIPPER')">
         <div class="portal-title">📦 Shipper Portal</div>
         <div class="portal-desc">Tap for Shipper Login / Sign Up</div>
@@ -198,8 +198,8 @@
           <label class="field-label" for="appDocs" id="appDocLabel">Shipper Document (Tax ID / EIN / Business Reg #)</label>
           <input id="appDocs" placeholder="e.g. EIN-12-3456789 or Shipper Reg #" />
         </div>
-        <input id="appEmail" type="email" placeholder="Email Address" required />
-        <input id="appPass" type="password" placeholder="Password" />
+        <input id="appEmail" type="email" placeholder="Email Address (e.g. name@example.com)" required />
+        <input id="appPass" type="password" placeholder="Password (min 4 chars)" required />
         <button type="submit" id="appAuthSubmit">Login to Shipper Portal</button>
       </form>
       <div id="appAuthMsg" style="font-size:12px;"></div>
@@ -251,6 +251,10 @@
       },
     };
 
+    function isCompleteEmail(val) {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
+    }
+
     function applyAppPortalDocField() {
       const cfg = appPortalDocs[appPortal] || appPortalDocs.SHIPPER;
       document.getElementById('appDocLabel').textContent = cfg.label;
@@ -258,15 +262,30 @@
     }
 
     function syncAppLock() {
-      const authed = Boolean(appUser && appUser.email);
+      const authed = Boolean(appUser && isCompleteEmail(appUser.email));
+      document.getElementById('appPortalSelector').classList.toggle('hidden', authed);
       document.getElementById('appPrivacyBox').classList.toggle('hidden', authed);
       document.getElementById('appPrivateArea').classList.toggle('hidden', !authed);
+
       document.querySelectorAll('.nav-tab').forEach((b) => {
-        if (b.dataset.sec !== 'AUTH') b.classList.toggle('locked-tab', !authed);
+        if (b.dataset.sec === 'AUTH') {
+          b.textContent = authed ? 'Sign Out' : 'Login / Sign Up';
+        } else {
+          b.classList.toggle('locked-tab', !authed);
+        }
       });
+
       document.getElementById('appSessionStatus').innerHTML = authed
         ? `🔓 <b>${appPortalNames[appPortal]}</b> • ${appUser.email}`
         : `🔒 Locked — <b>${appPortalNames[appPortal]}</b>`;
+    }
+
+    function signOutApp() {
+      appUser = null;
+      appLoads = [];
+      document.getElementById('appAuthMsg').textContent = '';
+      syncAppLock();
+      switchAppSection('AUTH');
     }
 
     function openAppPortal(role) {
@@ -297,7 +316,12 @@
     }
 
     function switchAppSection(sec) {
-      if (sec !== 'AUTH' && !(appUser && appUser.email)) {
+      const authed = Boolean(appUser && isCompleteEmail(appUser.email));
+      if (sec === 'AUTH' && authed) {
+        signOutApp();
+        return;
+      }
+      if (sec !== 'AUTH' && !authed) {
         alert('Every account is private. Please use your own portal and sign in first.');
         sec = 'AUTH';
       }
@@ -317,6 +341,19 @@
 
     document.getElementById('appAuthForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const emailVal = document.getElementById('appEmail').value.trim();
+      const passVal = document.getElementById('appPass').value.trim();
+      const msgEl = document.getElementById('appAuthMsg');
+
+      if (!isCompleteEmail(emailVal)) {
+        msgEl.innerHTML = '<span style="color:var(--danger);">Please enter a complete email (for example: name@example.com).</span>';
+        return;
+      }
+      if (passVal.length < 4) {
+        msgEl.innerHTML = '<span style="color:var(--danger);">Password must be at least 4 characters.</span>';
+        return;
+      }
+
       const res = await fetch('/api/auth/account', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -325,29 +362,30 @@
           name: document.getElementById('appName').value,
           companyName: document.getElementById('appCompany').value,
           phone: document.getElementById('appPhone').value,
-          email: document.getElementById('appEmail').value,
-          password: document.getElementById('appPass').value,
+          email: emailVal,
+          password: passVal,
           role: appPortal,
           docs: document.getElementById('appDocs').value || `${appPortal}-DOC`,
         }),
       });
       const out = await res.json();
       if (!res.ok) {
-        document.getElementById('appAuthMsg').innerHTML = `<span style="color:var(--danger);">${out.error || 'Error'}</span>`;
+        msgEl.innerHTML = `<span style="color:var(--danger);">${out.error || 'Error'}</span>`;
         return;
       }
       appUser = {
         ...(out.user || {}),
-        email: (out.user && out.user.email) || document.getElementById('appEmail').value.trim(),
+        email: (out.user && out.user.email) || emailVal.toLowerCase(),
         role: appPortal,
       };
+      msgEl.textContent = '';
       syncAppLock();
       switchAppSection('DASHBOARD');
       await loadAppData();
     });
 
     async function loadAppData() {
-      if (!(appUser && appUser.email)) return;
+      if (!(appUser && isCompleteEmail(appUser.email))) return;
       const res = await fetch(
         `/api/overview?role=${encodeURIComponent(appPortal)}&email=${encodeURIComponent(appUser.email)}`
       );
