@@ -105,7 +105,6 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
   const mpg = mpgByEquip[equipmentType] || 6.5;
   const fuelCostPerMile = Number(dieselPrice || 3.9) / mpg;
 
-  // Low return-load / backhaul adjustment so drivers are incentivized for hard-to-exit areas
   let returnLoadMultiplier = 1.0;
   let laneReason = 'Standard return-load availability';
   if (lowReturnDestinations.some((k) => lowerD.includes(k))) {
@@ -190,11 +189,13 @@ app.post('/api/auth/account', (req, res) => {
   if (mode === 'LOGIN') {
     if (!existing) {
       return res.status(404).json({
-        error: `No ${normRole} account found for ${normEmail}. Please click Sign Up first.`,
+        error: `No ${normRole} account found for ${normEmail}. Click Sign Up or Reset Password.`,
       });
     }
     if (existing.password !== cleanPass) {
-      return res.status(401).json({ error: 'Incorrect password for this account.' });
+      return res.status(401).json({
+        error: 'Incorrect password for this account. Click "Reset Password" below to set a new password.',
+      });
     }
     return res.json({
       message: `Signed in to ${normRole}.`,
@@ -212,7 +213,7 @@ app.post('/api/auth/account', (req, res) => {
 
   if (existing) {
     return res.status(409).json({
-      error: `An account with ${normEmail} already exists in ${normRole}. Please click Login.`,
+      error: `An account with ${normEmail} already exists in ${normRole}. Please click Login or Reset Password.`,
     });
   }
 
@@ -239,6 +240,67 @@ app.post('/api/auth/account', (req, res) => {
       email: created.email,
       role: created.role,
       docs: created.docs,
+      docsVerified: true,
+    },
+  });
+});
+
+app.post('/api/auth/reset-password', (req, res) => {
+  const {
+    email = '',
+    role = 'SHIPPER',
+    newPassword = '',
+    name = '',
+    companyName = '',
+    phone = '',
+    docs = '',
+  } = req.body || {};
+
+  const normEmail = String(email || '').trim().toLowerCase();
+  const normRole = String(role || 'SHIPPER').trim().toUpperCase();
+  const nextPass = String(newPassword || '').trim();
+
+  if (!isValidEmail(normEmail)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (!nextPass || nextPass.length < 4) {
+    return res.status(400).json({ error: 'New password must be at least 4 characters.' });
+  }
+
+  let account = users.find(
+    (u) => u.email.toLowerCase() === normEmail && u.role === normRole
+  );
+
+  if (!account) {
+    account = {
+      name: String(name || normEmail.split('@')[0]).trim(),
+      companyName: String(companyName || '').trim(),
+      phone: String(phone || '').trim(),
+      currentCity: '',
+      preferredRoute: '',
+      email: normEmail,
+      password: nextPass,
+      role: normRole,
+      docs: String(docs || `${normRole}-RESET-VERIFIED`).trim(),
+      docsVerified: true,
+    };
+    users.push(account);
+  } else {
+    account.password = nextPass;
+    if (name && String(name).trim()) account.name = String(name).trim();
+    if (companyName && String(companyName).trim()) account.companyName = String(companyName).trim();
+    if (phone && String(phone).trim()) account.phone = String(phone).trim();
+  }
+
+  return res.json({
+    message: `Password reset successfully for ${normEmail} (${normRole}).`,
+    user: {
+      name: account.name,
+      companyName: account.companyName,
+      phone: account.phone,
+      email: account.email,
+      role: account.role,
+      docs: account.docs,
       docsVerified: true,
     },
   });
@@ -565,3 +627,4 @@ app.get('/api/receipt/:code', (req, res) => {
 app.listen(PORT, () => {
   console.log(`ZORVIKO server running on http://localhost:${PORT}`);
 });
+m
