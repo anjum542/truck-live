@@ -345,15 +345,14 @@
         </div>
 
         <div class="grid-2">
-          <div><input id="authEmail" type="email" placeholder="Email Address" required /></div>
-          <div><input id="authPass" type="password" placeholder="Password" /></div>
+          <div><input id="authEmail" type="email" placeholder="Email Address (e.g. name@example.com)" required /></div>
+          <div><input id="authPass" type="password" placeholder="Password (min 4 chars)" required /></div>
         </div>
 
         <div id="signupExtraFields" class="hidden">
           <div class="doc-verify-box">
             <label class="field-label" for="authDocsInput" id="portalDocLabel">Shipper Document (Tax ID / EIN / Business Reg #)</label>
-            <input id="authDocsInput" placeholder="e.g. EIN-12-3456789" oninput="liveAutoVerifyDoc()" />
-            <div id="autoVerifyStatus" style="font-size:12px;color:var(--muted);">Auto-Verification ready.</div>
+            <input id="authDocsInput" placeholder="e.g. EIN-12-3456789 or Shipper Reg #" />
           </div>
           <input id="authRefCode" placeholder="Referral Code (optional)" />
         </div>
@@ -561,15 +560,22 @@
       },
     };
 
+    function isCompleteEmail(val) {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
+    }
+
     function syncPrivacyLockState() {
-      const isAuthenticated = Boolean(loggedInUser && loggedInUser.email);
+      const isAuthenticated = Boolean(loggedInUser && isCompleteEmail(loggedInUser.email));
+      document.getElementById('portalCardsGrid').classList.toggle('hidden', isAuthenticated);
       document.getElementById('privacyNotice').classList.toggle('hidden', isAuthenticated);
       document.getElementById('privateStatsRow').classList.toggle('hidden', !isAuthenticated);
       document.getElementById('acceptAlertBanner').classList.toggle('hidden', !isAuthenticated);
       document.getElementById('privateWorkspaceWrapper').classList.toggle('hidden', !isAuthenticated);
 
       document.querySelectorAll('.nav-tab').forEach((btn) => {
-        if (btn.dataset.sec !== 'PROFILE') {
+        if (btn.dataset.sec === 'PROFILE') {
+          btn.textContent = isAuthenticated ? 'Sign Out' : 'Login / Sign Up';
+        } else {
           btn.classList.toggle('locked-tab', !isAuthenticated);
         }
       });
@@ -629,20 +635,13 @@
       document.getElementById('ownerFleetTrackingBlock').classList.toggle('hidden', !isOwner);
     }
 
-    function liveAutoVerifyDoc() {
-      const val = (document.getElementById('authDocsInput').value || '').trim();
-      const el = document.getElementById('autoVerifyStatus');
-      if (!val) {
-        el.style.color = 'var(--muted)';
-        el.textContent = `Auto-Verification ready for ${portalLabels[activePortal]}.`;
+    function switchSection(sec) {
+      const isAuthenticated = Boolean(loggedInUser && isCompleteEmail(loggedInUser.email));
+      if (sec === 'PROFILE' && isAuthenticated) {
+        logoutUser();
         return;
       }
-      el.style.color = val.length >= 4 ? 'var(--ok)' : '#fcd34d';
-      el.innerHTML = val.length >= 4 ? `✅ <b>Auto-Verified:</b> ${val}` : 'Enter at least 4 characters.';
-    }
-
-    function switchSection(sec) {
-      if (sec !== 'PROFILE' && !(loggedInUser && loggedInUser.email)) {
+      if (sec !== 'PROFILE' && !isAuthenticated) {
         alert('Every account is private. Please use your own portal and sign in first.');
         sec = 'PROFILE';
       }
@@ -659,6 +658,7 @@
       loggedInUser = null;
       allLoads = [];
       allTrucks = [];
+      document.getElementById('authMsg').textContent = '';
       syncPrivacyLockState();
       switchSection('PROFILE');
     }
@@ -685,8 +685,21 @@
 
     document.getElementById('authForm').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const emailVal = document.getElementById('authEmail').value.trim();
+      const passVal = document.getElementById('authPass').value.trim();
+      const msgEl = document.getElementById('authMsg');
+
+      if (!isCompleteEmail(emailVal)) {
+        msgEl.innerHTML = '<span style="color:var(--danger);">Please enter a complete email (for example: name@example.com).</span>';
+        return;
+      }
+      if (passVal.length < 4) {
+        msgEl.innerHTML = '<span style="color:var(--danger);">Password must be at least 4 characters.</span>';
+        return;
+      }
+
       const rawDoc = (document.getElementById('authDocsInput').value || '').trim();
-      const docToSend = rawDoc || `${activePortal}-AUTO-${Date.now().toString().slice(-5)}`;
+      const docToSend = rawDoc || `${activePortal}-VERIFIED`;
       const res = await fetch('/api/auth/account', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -697,26 +710,25 @@
           phone: document.getElementById('authPhone').value,
           currentCity: document.getElementById('authCity').value,
           preferredRoute: document.getElementById('authRoute').value,
-          email: document.getElementById('authEmail').value,
-          password: document.getElementById('authPass').value,
+          email: emailVal,
+          password: passVal,
           role: activePortal,
           docs: docToSend,
         }),
       });
       const out = await res.json();
-      const msgEl = document.getElementById('authMsg');
       if (!res.ok) {
         msgEl.innerHTML = `<span style="color:var(--danger);">${out.error || 'Authentication failed.'}</span>`;
         return;
       }
       loggedInUser = {
         ...(out.user || {}),
-        email: (out.user && out.user.email) || document.getElementById('authEmail').value.trim(),
+        email: (out.user && out.user.email) || emailVal.toLowerCase(),
         name: (out.user && out.user.name) || document.getElementById('authName').value.trim() || 'Member',
         role: activePortal,
         docsVerified: true,
       };
-      msgEl.innerHTML = `<span style="color:var(--ok);">✅ Signed in to ${portalLabels[activePortal]}.</span>`;
+      msgEl.textContent = '';
       document.getElementById('loadEmail').value = loggedInUser.email;
       document.getElementById('loadCompany').value = loggedInUser.companyName || '';
       if (activePortal === 'DRIVER') {
@@ -735,7 +747,7 @@
     });
 
     async function loadOverview() {
-      if (!(loggedInUser && loggedInUser.email)) return;
+      if (!(loggedInUser && isCompleteEmail(loggedInUser.email))) return;
       const params = new URLSearchParams({
         role: activePortal,
         email: loggedInUser.email,
