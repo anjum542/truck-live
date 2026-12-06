@@ -3,6 +3,7 @@ const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || '';
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
@@ -78,26 +79,166 @@ const highOutboundOrigins = [
   'atlanta', 'ga', 'newark', 'nj', 'columbus', 'oh',
 ];
 
+const stateCoords = {
+  al: [32.806671, -86.79113],
+  az: [34.048928, -111.093731],
+  ar: [34.969704, -92.373123],
+  ca: [36.778261, -119.417932],
+  co: [39.550051, -105.782067],
+  ct: [41.603221, -73.087749],
+  de: [38.910832, -75.52767],
+  fl: [27.664827, -81.515754],
+  ga: [32.157435, -82.907123],
+  il: [40.633125, -89.398528],
+  in: [40.267194, -86.134902],
+  ks: [39.011902, -98.484246],
+  ky: [37.839333, -84.270018],
+  la: [30.984298, -91.962333],
+  ma: [42.407211, -71.382437],
+  md: [39.045755, -76.641271],
+  mi: [44.314844, -85.602364],
+  mn: [46.729553, -94.6859],
+  mo: [37.964253, -91.831834],
+  ms: [32.354668, -89.398528],
+  mt: [46.879682, -110.362566],
+  nc: [35.759573, -79.0193],
+  nd: [47.551493, -101.002012],
+  ne: [41.492537, -99.901813],
+  nh: [43.193852, -71.572395],
+  nj: [40.058324, -74.405661],
+  nm: [34.97273, -105.032363],
+  nv: [38.80261, -116.419389],
+  ny: [40.712776, -74.005974],
+  oh: [40.417287, -82.907123],
+  ok: [35.007752, -97.092877],
+  or: [43.804133, -120.554201],
+  pa: [41.203322, -77.194525],
+  sc: [33.836081, -81.163725],
+  sd: [43.969515, -99.901813],
+  tn: [35.517491, -86.580447],
+  tx: [31.968599, -99.901813],
+  ut: [39.32098, -111.093731],
+  va: [37.431573, -78.656894],
+  wa: [47.751074, -120.740139],
+  wi: [43.78444, -88.787868],
+};
+
+const cityCoords = {
+  'new york': [40.7128, -74.006],
+  'nyc': [40.7128, -74.006],
+  'newark': [40.7357, -74.1724],
+  'jersey city': [40.7178, -74.0431],
+  'new jersey': [40.0583, -74.4057],
+  'florida': [27.6648, -81.5158],
+  'miami': [25.7617, -80.1918],
+  'orlando': [28.5383, -81.3792],
+  'jacksonville': [30.3322, -81.6557],
+  'dallas': [32.7767, -96.797],
+  'houston': [29.7604, -95.3698],
+  'atlanta': [33.749, -84.388],
+  'chicago': [41.8781, -87.6298],
+  'los angeles': [34.0522, -118.2437],
+  'phoenix': [33.4484, -112.074],
+  'las vegas': [36.1699, -115.1398],
+  'denver': [39.7392, -104.9903],
+};
+
 function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || '').trim().toLowerCase());
+}
+
+function formatUsPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  if (ten.length !== 10) return null;
+  return `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}`;
 }
 
 function getCommissionPercentByRole(role) {
   return String(role || '').trim().toUpperCase() === 'BROKER' ? 3 : 7;
 }
 
-function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 ft Dry Van', loadMode = 'Full Load', dieselPrice = 3.9) {
+function haversineMiles(a, b) {
+  const toRad = (x) => (x * Math.PI) / 180;
+  const R = 3958.8;
+  const dLat = toRad(b[0] - a[0]);
+  const dLon = toRad(b[1] - a[1]);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLon / 2) ** 2;
+  return Math.max(15, Math.round(2 * R * Math.asin(Math.sqrt(h)) * 1.18));
+}
+
+function resolveCoords(placeText) {
+  const s = String(placeText || '').trim().toLowerCase();
+  for (const [city, coords] of Object.entries(cityCoords)) {
+    if (s.includes(city)) return coords;
+  }
+  const codeMatch = s.match(/(?:,\s*|\b)([a-z]{2})(?:\s+\d{5})?\b$/);
+  if (codeMatch && stateCoords[codeMatch[1]]) {
+    return stateCoords[codeMatch[1]];
+  }
+  for (const [st, coords] of Object.entries(stateCoords)) {
+    if (s === st || s.includes(`, ${st}`)) return coords;
+  }
+  return null;
+}
+
+function estimateMiles(origin, destination) {
   const cleanO = String(origin || '').trim();
   const cleanD = String(destination || '').trim();
   const lowerO = cleanO.toLowerCase();
   const lowerD = cleanD.toLowerCase();
+
+  if ((lowerO.includes('new york') || lowerO === 'ny') && (lowerD.includes('new jersey') || lowerD === 'nj')) {
+    return 65;
+  }
+  if ((lowerO.includes('new jersey') || lowerO === 'nj') && (lowerD.includes('new york') || lowerO === 'ny')) {
+    return 65;
+  }
+  if ((lowerO.includes('florida') || lowerO === 'fl') && (lowerD.includes('new jersey') || lowerD === 'nj')) {
+    return 1090;
+  }
+
+  const coordsO = resolveCoords(cleanO);
+  const coordsD = resolveCoords(cleanD);
+  if (coordsO && coordsD) {
+    return haversineMiles(coordsO, coordsD);
+  }
 
   const baseHash = Math.abs(
     (cleanO + '|' + cleanD)
       .split('')
       .reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) % 900) + 100, 17)
   );
-  const miles = Math.max(120, Math.min(2800, baseHash));
+  return Math.max(120, Math.min(2800, baseHash));
+}
+
+async function getGoogleDistanceMiles(origin, destination) {
+  if (!GOOGLE_MAPS_API_KEY) return null;
+  try {
+    const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${encodeURIComponent(origin)}&destinations=${encodeURIComponent(destination)}&units=imperial&key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}`;
+    const resp = await fetch(url);
+    const data = await resp.json();
+    const meters = data?.rows?.[0]?.elements?.[0]?.distance?.value;
+    if (typeof meters === 'number' && meters > 0) {
+      return Math.max(1, Math.round(meters / 1609.344));
+    }
+  } catch (_) {
+    // Fallback to coordinate/route calculation
+  }
+  return null;
+}
+
+function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 ft Dry Van', loadMode = 'Full Load', dieselPrice = 3.9, exactMiles = null) {
+  const cleanO = String(origin || '').trim();
+  const cleanD = String(destination || '').trim();
+  const lowerO = cleanO.toLowerCase();
+  const lowerD = cleanD.toLowerCase();
+
+  const miles = typeof exactMiles === 'number' && exactMiles > 0
+    ? exactMiles
+    : estimateMiles(cleanO, cleanD);
   const kilometers = Math.round(miles * 1.60934);
 
   const eqCfg = equipmentMultipliers[equipmentType] || equipmentMultipliers['53 ft Dry Van'];
@@ -189,6 +330,16 @@ app.post('/api/auth/account', (req, res) => {
     });
   }
 
+  let formattedPhone = '';
+  if (String(phone || '').trim()) {
+    formattedPhone = formatUsPhone(phone);
+    if (!formattedPhone) {
+      return res.status(400).json({
+        error: 'Please enter a valid 10-digit US phone number, e.g. (555) 123-4567.',
+      });
+    }
+  }
+
   const existing = users.find(
     (u) => u.email.toLowerCase() === normEmail && u.role === normRole
   );
@@ -227,7 +378,7 @@ app.post('/api/auth/account', (req, res) => {
   const created = {
     name: String(name || normEmail.split('@')[0]).trim(),
     companyName: String(companyName || '').trim(),
-    phone: String(phone || '').trim(),
+    phone: formattedPhone,
     currentCity: String(currentCity || '').trim(),
     preferredRoute: String(preferredRoute || '').trim(),
     email: normEmail,
@@ -282,7 +433,7 @@ app.post('/api/auth/reset-password', (req, res) => {
     account = {
       name: String(name || normEmail.split('@')[0]).trim(),
       companyName: String(companyName || '').trim(),
-      phone: String(phone || '').trim(),
+      phone: formatUsPhone(phone) || '',
       currentCity: '',
       preferredRoute: '',
       email: normEmail,
@@ -296,7 +447,10 @@ app.post('/api/auth/reset-password', (req, res) => {
     account.password = nextPass;
     if (name && String(name).trim()) account.name = String(name).trim();
     if (companyName && String(companyName).trim()) account.companyName = String(companyName).trim();
-    if (phone && String(phone).trim()) account.phone = String(phone).trim();
+    if (phone && String(phone).trim()) {
+      const p = formatUsPhone(phone);
+      if (p) account.phone = p;
+    }
   }
 
   return res.json({
@@ -439,7 +593,7 @@ app.get('/api/overview', (req, res) => {
   });
 });
 
-app.post('/api/auto-rate', (req, res) => {
+app.post('/api/auto-rate', async (req, res) => {
   const {
     origin,
     destination,
@@ -452,12 +606,13 @@ app.post('/api/auto-rate', (req, res) => {
   if (!origin || !destination) {
     return res.status(400).json({ error: 'Origin and destination are required.' });
   }
+  const apiMiles = await getGoogleDistanceMiles(origin, destination);
   return res.json({
-    quote: computeQuote(origin, destination, role, weightLbs, equipmentType, loadMode, dieselPrice),
+    quote: computeQuote(origin, destination, role, weightLbs, equipmentType, loadMode, dieselPrice, apiMiles),
   });
 });
 
-app.post('/api/loads', (req, res) => {
+app.post('/api/loads', async (req, res) => {
   const {
     companyName = '',
     postedByEmail = '',
@@ -484,7 +639,8 @@ app.post('/api/loads', (req, res) => {
     return res.status(400).json({ error: 'Valid email, origin, and destination are required.' });
   }
 
-  const q = computeQuote(origin, destination, normRole, weightLbs, equipmentType, loadMode, 3.9);
+  const apiMiles = await getGoogleDistanceMiles(origin, destination);
+  const q = computeQuote(origin, destination, normRole, weightLbs, equipmentType, loadMode, 3.9, apiMiles);
   const codeNum = Math.floor(100000 + Math.random() * 900000);
   const loadCode = `ZV-${codeNum}`;
 
@@ -559,9 +715,10 @@ app.post('/api/loads/:code/accept', (req, res) => {
   if (!agreed) {
     return res.status(400).json({ error: 'Please accept agreement terms.' });
   }
-  if (!driverCompanyName || !driverPhone) {
+  const formattedPhone = formatUsPhone(driverPhone);
+  if (!driverCompanyName || !formattedPhone) {
     return res.status(400).json({
-      error: 'Driver Company Reference and Driver Phone are required.',
+      error: 'Driver Company Reference and a valid 10-digit US Driver Phone (e.g. (555) 123-4567) are required.',
     });
   }
 
@@ -575,7 +732,7 @@ app.post('/api/loads/:code/accept', (req, res) => {
   target.acceptedDriverCompany = String(driverCompanyName).trim();
   target.acceptedByCompany = String(driverCompanyName).trim();
   target.acceptedDriverName = String(driverName || 'Assigned Driver').trim();
-  target.acceptedDriverPhone = String(driverPhone).trim();
+  target.acceptedDriverPhone = formattedPhone;
   target.acceptedTruckUnit = String(truckUnit || 'ZV-1023').trim();
 
   if (target.postedByEmail) {
@@ -633,6 +790,10 @@ app.post('/api/trucks', (req, res) => {
   } = req.body || {};
 
   const normEmail = String(ownerEmail || '').trim().toLowerCase();
+  const formattedPhone = driverPhone ? formatUsPhone(driverPhone) : '';
+  if (driverPhone && !formattedPhone) {
+    return res.status(400).json({ error: 'Please enter a valid 10-digit US driver phone number.' });
+  }
   if (!isValidEmail(normEmail) || !truckUnit || !driverName) {
     return res.status(400).json({ error: 'Valid owner email, truck #, and driver name are required.' });
   }
@@ -643,7 +804,7 @@ app.post('/api/trucks', (req, res) => {
     truckUnit: String(truckUnit).trim(),
     equipmentType: String(equipmentType).trim(),
     driverName: String(driverName).trim(),
-    driverPhone: String(driverPhone).trim(),
+    driverPhone: formattedPhone || '',
     currentCity: String(currentCity).trim(),
     preferredRoute: String(preferredRoute).trim(),
     restMode: Boolean(restMode),
