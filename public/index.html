@@ -286,7 +286,7 @@
     </div>
 
     <div id="privacyNotice" class="privacy-box">
-      🔒 Sign in to your portal account to continue.
+      Every account is private. Please use your own portal only. Thank you.
     </div>
 
     <div id="acceptAlertBanner" class="offer-banner hidden"></div>
@@ -351,8 +351,8 @@
 
         <div id="signupExtraFields" class="hidden">
           <div class="doc-verify-box">
-            <label class="field-label" for="authDocsInput" id="portalDocLabel">Shipper Document</label>
-            <input id="authDocsInput" placeholder="Enter Shipper Document" oninput="liveAutoVerifyDoc()" />
+            <label class="field-label" for="authDocsInput" id="portalDocLabel">Shipper Document (Tax ID / EIN / Business Reg #)</label>
+            <input id="authDocsInput" placeholder="e.g. EIN-12-3456789" oninput="liveAutoVerifyDoc()" />
             <div id="autoVerifyStatus" style="font-size:12px;color:var(--muted);">Auto-Verification ready.</div>
           </div>
           <input id="authRefCode" placeholder="Referral Code (optional)" />
@@ -543,10 +543,22 @@
     };
 
     const portalDocConfig = {
-      SHIPPER: { label: 'Shipper Document (Tax ID / EIN / Business Reg #)', placeholder: 'e.g. EIN-12-3456789' },
-      BROKER: { label: 'Broker Document (MC / DOT Authority #)', placeholder: 'e.g. MC-987654' },
-      TRUCK_OWNER: { label: 'Truck Owner Document (Fleet DOT / Truck Reg #)', placeholder: 'e.g. DOT-554433' },
-      DRIVER: { label: 'Driver Document (CDL / Driver License #)', placeholder: 'e.g. CDL-TX-889922' },
+      SHIPPER: {
+        label: 'Shipper Document (Tax ID / EIN / Business Reg #)',
+        placeholder: 'e.g. EIN-12-3456789 or Shipper Reg #',
+      },
+      BROKER: {
+        label: 'Broker Document (MC / DOT / Freight Broker Authority #)',
+        placeholder: 'e.g. MC-987654 or DOT-112233',
+      },
+      TRUCK_OWNER: {
+        label: 'Truck Owner Document (Fleet DOT / Truck Registration #)',
+        placeholder: 'e.g. DOT-554433 or Fleet Reg #',
+      },
+      DRIVER: {
+        label: 'Driver Document (CDL / Commercial Driver License #)',
+        placeholder: 'e.g. CDL-TX-889922',
+      },
     };
 
     function syncPrivacyLockState() {
@@ -631,7 +643,7 @@
 
     function switchSection(sec) {
       if (sec !== 'PROFILE' && !(loggedInUser && loggedInUser.email)) {
-        alert(`Please Login or Sign Up first.`);
+        alert('Every account is private. Please use your own portal and sign in first.');
         sec = 'PROFILE';
       }
       document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.sec === sec));
