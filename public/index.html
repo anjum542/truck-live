@@ -517,6 +517,39 @@
           <div id="updDriverCompanyMsg" style="font-size:12px;margin-top:6px;"></div>
         </div>
 
+        <div class="card" id="helpComplaintCard">
+          <h3 style="margin-top:0;">Help &amp; Complaint Center</h3>
+          <small style="display:block;color:var(--muted);margin-bottom:8px;">
+            Report an issue, complaint, company reference problem, or load/receipt question for our support team.
+          </small>
+          <form id="supportTicketForm">
+            <div class="grid-2">
+              <div>
+                <label class="field-label" for="supCategory">Type</label>
+                <select id="supCategory">
+                  <option value="HELP">Help Request</option>
+                  <option value="COMPLAINT">Complaint</option>
+                  <option value="COMPANY_REF">Company Reference Issue</option>
+                  <option value="PAYMENT_RECEIPT">Payment / Receipt Issue</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="supLoadCode">Related Load Code (Optional)</label>
+                <input id="supLoadCode" placeholder="e.g. ZV-784562" />
+              </div>
+            </div>
+
+            <label class="field-label" for="supSubject">Subject</label>
+            <input id="supSubject" placeholder="Short summary of your issue or complaint" required />
+
+            <label class="field-label" for="supDescription">Details</label>
+            <textarea id="supDescription" rows="3" placeholder="Explain what happened and what needs to be fixed..." required></textarea>
+
+            <button type="submit" class="btn-blue">Submit Help / Complaint Ticket</button>
+          </form>
+          <div id="supTicketMsg" style="font-size:12px;margin-top:6px;"></div>
+        </div>
+
         <div class="card">
           <h3 style="margin-top:0;">Auto-Match &amp; System Alerts</h3>
           <div id="recentNotifsBox" style="font-size:13px;color:var(--muted);">No recent alerts.</div>
@@ -1095,6 +1128,33 @@
       msgEl.innerHTML = `<span style="color:var(--ok);">${out.message}</span>`;
       loadOverview();
     }
+
+    document.getElementById('supportTicketForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msgEl = document.getElementById('supTicketMsg');
+      const res = await fetch('/api/support/tickets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: document.getElementById('supCategory').value,
+          relatedLoadCode: document.getElementById('supLoadCode').value.trim(),
+          subject: document.getElementById('supSubject').value.trim(),
+          description: document.getElementById('supDescription').value.trim(),
+          reporterName: loggedInUser ? loggedInUser.name : `${activePortal} User`,
+          reporterEmail: loggedInUser ? loggedInUser.email : '',
+          reporterRole: activePortal,
+        }),
+      });
+      const out = await res.json();
+      msgEl.style.color = res.ok ? '#34d399' : '#f87171';
+      msgEl.textContent = out.message || out.error || '';
+      if (res.ok) {
+        document.getElementById('supSubject').value = '';
+        document.getElementById('supDescription').value = '';
+        document.getElementById('supLoadCode').value = '';
+        loadOverview();
+      }
+    });
 
     async function pingLocation(loadCode) {
       const trackingCity = prompt('Enter current city:');
