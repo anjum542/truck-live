@@ -82,6 +82,10 @@ function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || '').trim().toLowerCase());
 }
 
+function getCommissionPercentByRole(role) {
+  return String(role || '').trim().toUpperCase() === 'BROKER' ? 3 : 7;
+}
+
 function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 ft Dry Van', loadMode = 'Full Load', dieselPrice = 3.9) {
   const cleanO = String(origin || '').trim();
   const cleanD = String(destination || '').trim();
@@ -131,7 +135,7 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
   );
 
   const freightRateAmount = Number((miles * perMileRate).toFixed(2));
-  const commissionPercent = role === 'BROKER' ? 3 : 7;
+  const commissionPercent = getCommissionPercentByRole(role);
   const commissionAmount = Number(((freightRateAmount * commissionPercent) / 100).toFixed(2));
   const totalRateAmount = Number((freightRateAmount + commissionAmount).toFixed(2));
   const carrierNetPayout = freightRateAmount;
@@ -654,14 +658,23 @@ app.post('/api/trucks', (req, res) => {
 
 app.get('/api/receipt/:code', (req, res) => {
   const code = String(req.params.code || '').trim();
-  const role = String(req.query.role || 'DRIVER').trim().toUpperCase();
+  const role = String(req.query.role || '').trim().toUpperCase();
   const found = loads.find((l) => l.loadCode.toUpperCase() === code.toUpperCase());
   if (!found) {
     return res.status(404).json({ error: `No receipt found for code ${code}.` });
   }
 
-  const isCarrierSide = role === 'DRIVER' || role === 'TRUCK_OWNER';
-  const netCarrierAmount = Number(found.carrierNetPayout || found.freightRateAmount || 0);
+  const baseFreight = Number(found.carrierNetPayout || found.freightRateAmount || 0);
+  const effectiveRole = role || String(found.postedByRole || 'SHIPPER').toUpperCase();
+  const isCarrierSide = effectiveRole === 'DRIVER' || effectiveRole === 'TRUCK_OWNER';
+
+  const commissionPercent = isCarrierSide ? 0 : getCommissionPercentByRole(effectiveRole);
+  const commissionAmount = isCarrierSide
+    ? 0
+    : Number(((baseFreight * commissionPercent) / 100).toFixed(2));
+  const totalRateAmount = isCarrierSide
+    ? baseFreight
+    : Number((baseFreight + commissionAmount).toFixed(2));
 
   return res.json({
     receipt: {
@@ -684,12 +697,12 @@ app.get('/api/receipt/:code', (req, res) => {
       acceptedDriverCompany: found.acceptedDriverCompany,
       acceptedDriverPhone: found.acceptedDriverPhone,
       acceptedTruckUnit: found.acceptedTruckUnit,
-      freightRateAmount: found.freightRateAmount,
-      carrierNetPayout: netCarrierAmount,
-      commissionPercent: isCarrierSide ? 0 : found.commissionPercent,
-      commissionAmount: isCarrierSide ? 0 : found.commissionAmount,
+      freightRateAmount: baseFreight,
+      carrierNetPayout: baseFreight,
+      commissionPercent,
+      commissionAmount,
       commissionRecipient: 'ZORVIKO_PLATFORM',
-      totalRateAmount: isCarrierSide ? netCarrierAmount : found.totalRateAmount,
+      totalRateAmount,
       paymentReference: {
         statementNote: `${found.loadCode}: Shipper (${found.companyName}) • Route (${found.origin} → ${found.destination}) • Driver (${found.acceptedDriverName || 'Pending'} / ${found.acceptedDriverCompany || 'Pending'}).`,
       },
