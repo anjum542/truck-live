@@ -289,6 +289,10 @@
       Every account is private. Please use your own portal only. Thank you.
     </div>
 
+    <div id="promoOfferBanner" class="offer-banner">
+      🎉 <b>Launch Offer:</b> Smart Auto-Rate factors distance, truck size, diesel price, and return-load lane balance so drivers get fair rates on every route.
+    </div>
+
     <div id="acceptAlertBanner" class="offer-banner hidden"></div>
 
     <div class="stats-4 hidden" id="privateStatsRow">
@@ -432,7 +436,7 @@
                 </div>
               </div>
               <div id="quotePreviewBox" style="background:var(--bg-soft);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;font-size:13px;">
-                Enter Pickup &amp; Delivery address to preview distance &amp; rate.
+                Enter Pickup &amp; Delivery address to preview distance, truck rate, diesel &amp; return-lane pricing.
               </div>
               <label style="display:flex;align-items:flex-start;font-size:13px;margin-bottom:10px;">
                 <input id="postAgreeTick" type="checkbox" style="margin-top:3px;" required />
@@ -564,10 +568,15 @@
       return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
     }
 
+    function showsCommission() {
+      return activePortal === 'SHIPPER' || activePortal === 'BROKER';
+    }
+
     function syncPrivacyLockState() {
       const isAuthenticated = Boolean(loggedInUser && isCompleteEmail(loggedInUser.email));
       document.getElementById('portalCardsGrid').classList.toggle('hidden', isAuthenticated);
       document.getElementById('privacyNotice').classList.toggle('hidden', isAuthenticated);
+      document.getElementById('promoOfferBanner').classList.toggle('hidden', isAuthenticated);
       document.getElementById('privateStatsRow').classList.toggle('hidden', !isAuthenticated);
       document.getElementById('acceptAlertBanner').classList.toggle('hidden', !isAuthenticated);
       document.getElementById('privateWorkspaceWrapper').classList.toggle('hidden', !isAuthenticated);
@@ -744,6 +753,7 @@
       syncPrivacyLockState();
       switchSection('DASHBOARD');
       await loadOverview();
+      await previewQuote();
     });
 
     async function loadOverview() {
@@ -789,7 +799,9 @@
       const driverComp = l.acceptedDriverCompany || l.acceptedByCompany || 'Pending';
       const phone = l.acceptedDriverPhone || 'Pending';
       const truck = l.acceptedTruckUnit || 'Pending';
-      const totalAmt = Number(l.totalRateAmount || l.freightRateAmount || 0).toFixed(2);
+      const rateShown = showsCommission()
+        ? `Total: <b>$${Number(l.totalRateAmount || l.freightRateAmount || 0).toFixed(2)}</b> (Fee: $${Number(l.commissionAmount || 0).toFixed(2)})`
+        : `Payout: <b>$${Number(l.carrierNetPayout || l.freightRateAmount || 0).toFixed(2)}</b>`;
 
       return `
         <div class="load-row">
@@ -801,13 +813,13 @@
             </div>
             <div style="font-size:15px;font-weight:bold;">${l.origin} → ${l.destination}</div>
             <div style="font-size:12px;color:var(--muted);margin-top:3px;">
-              Cargo: <b>${l.cargoItem || l.cargoType || 'Freight'}</b> • ${l.miles || 0} mi • Total: <b>$${totalAmt}</b><br/>
+              Cargo: <b>${l.cargoItem || l.cargoType || 'Freight'}</b> • ${l.equipmentType || '53 ft Dry Van'} • ${l.miles || 0} mi • ${rateShown}<br/>
               Driver: <b>${driver}</b> (${driverComp}) • Truck: <b>${truck}</b> • Phone: <b>${phone}</b>
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${isDriver && l.status === 'NEW' ? `<button type="button" class="btn-inline" onclick="acceptLoad('${l.loadCode}')">Accept Load →</button>` : ''}
-            <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="background:var(--blue-1);color:#fff;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Combined Receipt</a>
+            <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}&role=${encodeURIComponent(activePortal)}" target="_blank" style="background:var(--blue-1);color:#fff;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Combined Receipt</a>
           </div>
         </div>
       `;
@@ -832,15 +844,17 @@
 
       document.getElementById('paymentsTableList').innerHTML = allLoads.length
         ? allLoads.map((l) => {
-            const totalAmt = Number(l.totalRateAmount || l.freightRateAmount || 0).toFixed(2);
+            const amtText = showsCommission()
+              ? `Total: <b>$${Number(l.totalRateAmount || l.freightRateAmount || 0).toFixed(2)}</b> (Commission: $${Number(l.commissionAmount || 0).toFixed(2)})`
+              : `Driver Payout: <b>$${Number(l.carrierNetPayout || l.freightRateAmount || 0).toFixed(2)}</b>`;
             return `
               <div class="load-row">
                 <div>
-                  <b>${l.loadCode}</b> • Shipper: <b>${l.companyName || '—'}</b> • ${l.origin} → ${l.destination} • Total: <b>$${totalAmt}</b><br/>
+                  <b>${l.loadCode}</b> • Shipper: <b>${l.companyName || '—'}</b> • ${l.origin} → ${l.destination} • ${amtText}<br/>
                   <small style="color:var(--muted);">Driver: <b>${l.acceptedDriverName || 'Pending'}</b> (${l.acceptedDriverCompany || 'Pending'}) • Phone: <b>${l.acceptedDriverPhone || 'Pending'}</b></small>
                 </div>
                 <div>
-                  <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="background:var(--orange);color:#fff;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Combined Receipt</a>
+                  <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}&role=${encodeURIComponent(activePortal)}" target="_blank" style="background:var(--orange);color:#fff;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Combined Receipt</a>
                 </div>
               </div>
             `;
@@ -880,13 +894,21 @@
           destination,
           role: activePortal,
           weightLbs: document.getElementById('loadWeight').value || 32000,
+          equipmentType: document.getElementById('loadEquip').value || '53 ft Dry Van',
+          loadMode: document.getElementById('loadMode').value || 'Full Load',
+          dieselPrice: 3.9,
         }),
       });
       const out = await res.json();
       if (!res.ok || !out.quote) return;
       const q = out.quote;
+      const priceLine = showsCommission()
+        ? `Total: <b style="color:var(--ok);">$${Number(q.totalRateAmount).toFixed(2)}</b> (Freight $${Number(q.freightRateAmount).toFixed(2)} + Fee $${Number(q.commissionAmount).toFixed(2)})`
+        : `Carrier Rate: <b style="color:var(--ok);">$${Number(q.carrierNetPayout).toFixed(2)}</b> ($${Number(q.perMileRate).toFixed(2)}/mi)`;
+
       document.getElementById('quotePreviewBox').innerHTML =
-        `<b>${q.origin} → ${q.destination}</b> (${q.miles} mi) • Total: <b style="color:var(--ok);">$${Number(q.totalRateAmount).toFixed(2)}</b>`;
+        `<b>${q.origin} → ${q.destination}</b> (${q.miles} mi • ${q.equipmentType}) • ${priceLine}<br/>` +
+        `<small style="color:var(--muted);">Diesel: $${Number(q.dieselPrice).toFixed(2)}/gal • ${q.laneReason}</small>`;
     }
 
     document.getElementById('loadForm').addEventListener('submit', async (e) => {
