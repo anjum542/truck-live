@@ -27,12 +27,14 @@ const loads = [
     loadMode: 'Full Load',
     miles: 781,
     kilometers: 1257,
-    perMileRate: 2.1,
-    freightRateAmount: 1640.1,
+    dieselPricePerGal: 3.9,
+    perMileRate: 2.65,
+    freightRateAmount: 2069.65,
     commissionPercent: 7,
-    commissionAmount: 114.81,
-    totalRateAmount: 1754.91,
-    carrierNetPayout: 1640.1,
+    commissionAmount: 144.88,
+    totalRateAmount: 2214.53,
+    carrierNetPayout: 2069.65,
+    laneNote: 'Balanced southern corridor • Reefer cooling factor applied',
     status: 'NEW',
     acceptedByEmail: '',
     acceptedDriverCompany: '',
@@ -49,20 +51,41 @@ const trucks = [];
 const notifications = [];
 
 const truckSizes = [
-  '53 ft Dry Van',
-  '53 ft Refrigerated (Reefer)',
+  'Box Truck (26 ft)',
   '48 ft Flatbed',
   'Step Deck',
-  'Box Truck (26 ft)',
+  '53 ft Dry Van',
+  '53 ft Refrigerated (Reefer)',
+];
+
+const equipmentMultipliers = {
+  'Box Truck (26 ft)': { basePerMile: 1.55, backhaulBoost: 1.0, label: 'Box Truck (26 ft)' },
+  '53 ft Dry Van': { basePerMile: 2.05, backhaulBoost: 1.04, label: '53 ft Dry Van' },
+  '48 ft Flatbed': { basePerMile: 2.35, backhaulBoost: 1.08, label: '48 ft Flatbed' },
+  'Step Deck': { basePerMile: 2.5, backhaulBoost: 1.1, label: 'Step Deck' },
+  '53 ft Refrigerated (Reefer)': { basePerMile: 2.65, backhaulBoost: 1.12, label: '53 ft Refrigerated (Reefer)' },
+};
+
+const lowReturnDestinations = [
+  'miami', 'florida', 'fl', 'key west', 'las vegas', 'nv', 'phoenix', 'az',
+  'albuquerque', 'nm', 'denver', 'co', 'billings', 'mt', 'fargo', 'nd',
+];
+
+const highOutboundOrigins = [
+  'chicago', 'il', 'dallas', 'tx', 'houston', 'tx', 'los angeles', 'ca',
+  'atlanta', 'ga', 'newark', 'nj', 'columbus', 'oh',
 ];
 
 function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || '').trim().toLowerCase());
 }
 
-function computeQuote(origin, destination, role, weightLbs) {
+function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 ft Dry Van', loadMode = 'Full Load', dieselPrice = 3.9) {
   const cleanO = String(origin || '').trim();
   const cleanD = String(destination || '').trim();
+  const lowerO = cleanO.toLowerCase();
+  const lowerD = cleanD.toLowerCase();
+
   const baseHash = Math.abs(
     (cleanO + '|' + cleanD)
       .split('')
@@ -70,8 +93,42 @@ function computeQuote(origin, destination, role, weightLbs) {
   );
   const miles = Math.max(120, Math.min(2800, baseHash));
   const kilometers = Math.round(miles * 1.60934);
-  const wFactor = Number(weightLbs || 32000) > 40000 ? 0.25 : 0;
-  const perMileRate = Number((2.05 + wFactor).toFixed(2));
+
+  const eqCfg = equipmentMultipliers[equipmentType] || equipmentMultipliers['53 ft Dry Van'];
+  const mpgByEquip = {
+    'Box Truck (26 ft)': 11,
+    '53 ft Dry Van': 6.5,
+    '48 ft Flatbed': 6.0,
+    'Step Deck': 5.8,
+    '53 ft Refrigerated (Reefer)': 5.6,
+  };
+  const mpg = mpgByEquip[equipmentType] || 6.5;
+  const fuelCostPerMile = Number(dieselPrice || 3.9) / mpg;
+
+  // Low return-load / backhaul adjustment so drivers are incentivized for hard-to-exit areas
+  let returnLoadMultiplier = 1.0;
+  let laneReason = 'Standard return-load availability';
+  if (lowReturnDestinations.some((k) => lowerD.includes(k))) {
+    returnLoadMultiplier += 0.18;
+    laneReason = 'Low return-load area (extra return/deadhead rate added)';
+  }
+  if (highOutboundOrigins.some((k) => lowerO.includes(k)) && !lowReturnDestinations.some((k) => lowerD.includes(k))) {
+    returnLoadMultiplier -= 0.04;
+    laneReason = 'High outbound volume lane';
+  }
+
+  const weightNum = Number(weightLbs || 32000);
+  const weightMultiplier = weightNum > 42000 ? 1.12 : weightNum > 25000 ? 1.05 : 0.96;
+
+  const modeMultiplier =
+    loadMode === 'Expedited' ? 1.2 :
+    loadMode === 'Return' ? 1.08 :
+    1.0;
+
+  const perMileRate = Number(
+    ((eqCfg.basePerMile + fuelCostPerMile * 0.35) * eqCfg.backhaulBoost * returnLoadMultiplier * weightMultiplier * modeMultiplier).toFixed(2)
+  );
+
   const freightRateAmount = Number((miles * perMileRate).toFixed(2));
   const commissionPercent = role === 'BROKER' ? 3 : 7;
   const commissionAmount = Number(((freightRateAmount * commissionPercent) / 100).toFixed(2));
@@ -83,12 +140,16 @@ function computeQuote(origin, destination, role, weightLbs) {
     destination: cleanD,
     miles,
     kilometers,
+    equipmentType: eqCfg.label,
+    loadMode,
+    dieselPrice: Number(dieselPrice || 3.9),
     perMileRate,
     freightRateAmount,
     commissionPercent,
     commissionAmount,
     totalRateAmount,
     carrierNetPayout,
+    laneReason,
   };
 }
 
@@ -270,11 +331,21 @@ app.get('/api/overview', (req, res) => {
 });
 
 app.post('/api/auto-rate', (req, res) => {
-  const { origin, destination, role = 'SHIPPER', weightLbs = 32000 } = req.body || {};
+  const {
+    origin,
+    destination,
+    role = 'SHIPPER',
+    weightLbs = 32000,
+    equipmentType = '53 ft Dry Van',
+    loadMode = 'Full Load',
+    dieselPrice = 3.9,
+  } = req.body || {};
   if (!origin || !destination) {
     return res.status(400).json({ error: 'Origin and destination are required.' });
   }
-  return res.json({ quote: computeQuote(origin, destination, role, weightLbs) });
+  return res.json({
+    quote: computeQuote(origin, destination, role, weightLbs, equipmentType, loadMode, dieselPrice),
+  });
 });
 
 app.post('/api/loads', (req, res) => {
@@ -304,7 +375,7 @@ app.post('/api/loads', (req, res) => {
     return res.status(400).json({ error: 'Valid email, origin, and destination are required.' });
   }
 
-  const q = computeQuote(origin, destination, normRole, weightLbs);
+  const q = computeQuote(origin, destination, normRole, weightLbs, equipmentType, loadMode, 3.9);
   const codeNum = Math.floor(100000 + Math.random() * 900000);
   const loadCode = `ZV-${codeNum}`;
 
@@ -331,12 +402,14 @@ app.post('/api/loads', (req, res) => {
     loadMode: String(loadMode || 'Full Load').trim(),
     miles: q.miles,
     kilometers: q.kilometers,
+    dieselPricePerGal: q.dieselPrice,
     perMileRate: q.perMileRate,
     freightRateAmount: q.freightRateAmount,
     commissionPercent: q.commissionPercent,
     commissionAmount: q.commissionAmount,
     totalRateAmount: q.totalRateAmount,
     carrierNetPayout: q.carrierNetPayout,
+    laneReason: q.laneReason,
     status: 'NEW',
     acceptedByEmail: '',
     acceptedDriverCompany: '',
@@ -352,7 +425,7 @@ app.post('/api/loads', (req, res) => {
   notifications.unshift({
     ownerEmail: normEmail,
     title: `Load ${loadCode} Created`,
-    detail: `${newLoad.origin} → ${newLoad.destination}`,
+    detail: `${newLoad.origin} → ${newLoad.destination} (${newLoad.equipmentType})`,
     time: new Date().toLocaleTimeString(),
   });
 
