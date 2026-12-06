@@ -2,7 +2,7 @@ const express = require('express');
 const path = require('path');
 
 const app = express();
-const PORT = process.env.PORT || 8080;
+const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
@@ -34,7 +34,7 @@ const loads = [
     commissionAmount: 144.88,
     totalRateAmount: 2214.53,
     carrierNetPayout: 2069.65,
-    laneNote: 'Balanced southern corridor • Reefer cooling factor applied',
+    laneReason: 'Balanced southern corridor • Reefer cooling factor applied',
     status: 'NEW',
     acceptedByEmail: '',
     acceptedDriverCompany: '',
@@ -627,4 +627,3 @@ app.get('/api/receipt/:code', (req, res) => {
 app.listen(PORT, () => {
   console.log(`ZORVIKO server running on http://localhost:${PORT}`);
 });
-m
