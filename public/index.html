@@ -231,6 +231,19 @@
       padding: 12px;
       margin-top: 10px;
     }
+    .map-frame-wrap {
+      margin-top: 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--bg-soft);
+    }
+    .map-frame-wrap iframe {
+      display: block;
+      width: 100%;
+      height: 490px;
+      border: none;
+    }
     .hidden { display: none !important; }
     .zv-hero-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   </style>
@@ -349,7 +362,7 @@
           </div>
           <div id="driverOnlySignupFields" class="hidden">
             <div class="grid-3">
-              <div><input id="authPhone" placeholder="Driver Phone Number" /></div>
+              <div><input id="authPhone" placeholder="Driver Phone e.g. (555) 123-4567" /></div>
               <div><input id="authCity" placeholder="Current City, ST" /></div>
               <div><input id="authRoute" placeholder="Preferred Route / States" /></div>
             </div>
@@ -473,7 +486,7 @@
               <input id="truckUnit" placeholder="Truck # (e.g. ZV-1023)" required />
               <select id="truckEquip"></select>
               <input id="truckDriver" placeholder="Driver Name" required />
-              <input id="truckDriverPhone" placeholder="Driver Phone Number" required />
+              <input id="truckDriverPhone" placeholder="Driver Phone e.g. (555) 123-4567" required />
               <input id="truckCity" placeholder="Current City, ST" />
               <input id="truckRoute" placeholder="Preferred Route" />
               <label style="display:flex;align-items:center;font-size:12px;margin-bottom:8px;">
@@ -492,7 +505,7 @@
             <input id="acceptDriverCompany" placeholder="Driver Company Reference (Required)" />
             <input id="acceptTruck" placeholder="Truck # (e.g. ZV-1023)" />
             <input id="acceptDriver" placeholder="Registered Driver Name" />
-            <input id="acceptPhone" placeholder="Registered Driver Phone Number" />
+            <input id="acceptPhone" placeholder="10-Digit US Phone e.g. (555) 123-4567" />
             <label style="display:flex;align-items:flex-start;font-size:12px;">
               <input id="acceptAgreeTick" type="checkbox" style="margin-top:2px;" />
               <span>Attach Company Reference + Driver Name + Phone to combined receipt.</span>
@@ -541,8 +554,11 @@
       </div>
 
       <div id="secTracking" class="card hidden">
-        <h3 style="margin-top:0;">Active Shipment Tracking</h3>
+        <h3 style="margin-top:0;">Active Shipment Tracking &amp; Live Route Map</h3>
         <div id="activeTrackingList"></div>
+        <div class="map-frame-wrap">
+          <iframe id="trackingMapFrame" src="/map.html" title="ZORVIKO Live Route Map"></iframe>
+        </div>
         <div id="ownerFleetTrackingBlock" class="hidden">
           <hr style="border-color:var(--border);margin:18px 0;" />
           <h3 style="margin-top:0;">Truck Owner Fleet Roster &amp; Status</h3>
@@ -599,6 +615,13 @@
 
     function showsCommission() {
       return activePortal === 'SHIPPER' || activePortal === 'BROKER';
+    }
+
+    function openRouteOnMap(origin, destination) {
+      const frame = document.getElementById('trackingMapFrame');
+      const q = new URLSearchParams({ origin: origin || '', destination: destination || '' });
+      frame.src = `/map.html?${q.toString()}`;
+      switchSection('TRACKING');
     }
 
     function toggleResetPasswordBox() {
@@ -948,6 +971,7 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${isDriver && l.status === 'NEW' ? `<button type="button" class="btn-inline" onclick="acceptLoad('${l.loadCode}')">Accept Load →</button>` : ''}
+            <button type="button" class="btn-inline btn-dark" onclick="openRouteOnMap(${JSON.stringify(l.origin)}, ${JSON.stringify(l.destination)})">🗺️ Map</button>
             <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}&role=${encodeURIComponent(activePortal)}" target="_blank" style="background:var(--blue-1);color:#fff;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:bold;text-decoration:none;">Combined Receipt</a>
           </div>
         </div>
@@ -967,9 +991,21 @@
                 <b>${l.loadCode}</b> • Shipper: <b>${l.companyName || '—'}</b> • ${l.origin} → ${l.destination}<br/>
                 <small>Driver: <b>${l.acceptedDriverName || '—'}</b> (${l.acceptedDriverCompany || '—'}) • Phone: <b>${l.acceptedDriverPhone || '—'}</b></small>
               </div>
+              <div>
+                <button type="button" class="btn-inline btn-blue" onclick="openRouteOnMap(${JSON.stringify(l.origin)}, ${JSON.stringify(l.destination)})">Show Route on Map</button>
+              </div>
             </div>
           `).join('')
         : '<div style="color:var(--muted);font-size:13px;">No tracking records yet.</div>';
+
+      if (allLoads.length) {
+        const first = allLoads[0];
+        const frame = document.getElementById('trackingMapFrame');
+        const targetSrc = `/map.html?origin=${encodeURIComponent(first.origin)}&destination=${encodeURIComponent(first.destination)}`;
+        if (frame.getAttribute('src') !== targetSrc) {
+          frame.src = targetSrc;
+        }
+      }
 
       document.getElementById('paymentsTableList').innerHTML = allLoads.length
         ? allLoads.map((l) => {
