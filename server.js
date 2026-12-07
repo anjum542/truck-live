@@ -264,7 +264,14 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
   }
 
   const weightNum = Number(weightLbs || 32000);
-  const weightMultiplier = weightNum > 42000 ? 1.12 : weightNum > 25000 ? 1.05 : 0.96;
+  const isOverweightForDryVan =
+    String(equipmentType || '').includes('53 ft Dry Van') && weightNum > 45000;
+
+  const weightMultiplier =
+    weightNum > 45000 ? 1.22 :
+    weightNum > 42000 ? 1.12 :
+    weightNum > 25000 ? 1.05 :
+    0.96;
 
   const modeMultiplier =
     loadMode === 'Expedited' ? 1.2 :
@@ -272,14 +279,21 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
     1.0;
 
   const perMileRate = Number(
-    ((eqCfg.basePerMile + fuelCostPerMile * 0.35) * eqCfg.backhaulBoost * returnLoadMultiplier * weightMultiplier * modeMultiplier).toFixed(2)
+    ((eqCfg.basePerMile + fuelCostPerMile * 0.45) * eqCfg.backhaulBoost * returnLoadMultiplier * weightMultiplier * modeMultiplier).toFixed(2)
   );
 
-  const freightRateAmount = Number((miles * perMileRate).toFixed(2));
+  const rawFreight = miles * perMileRate;
+  const minFreight = miles <= 120 ? 450 : 650;
+  const freightRateAmount = Number(Math.max(rawFreight, minFreight).toFixed(2));
+
   const commissionPercent = getCommissionPercentByRole(role);
   const commissionAmount = Number(((freightRateAmount * commissionPercent) / 100).toFixed(2));
   const totalRateAmount = Number((freightRateAmount + commissionAmount).toFixed(2));
   const carrierNetPayout = freightRateAmount;
+
+  const overloadNote = isOverweightForDryVan
+    ? ' ⚠️ Over 45,000 lbs standard 53 ft Dry Van payload limit — verify weight/equipment.'
+    : '';
 
   return {
     origin: cleanO,
@@ -296,7 +310,8 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
     commissionRecipient: 'ZORVIKO_PLATFORM',
     totalRateAmount,
     carrierNetPayout,
-    laneReason,
+    isOverweightForDryVan,
+    laneReason: `${laneReason}${overloadNote}`,
   };
 }
 
