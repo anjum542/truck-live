@@ -264,6 +264,7 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
   }
 
   const weightNum = Number(weightLbs || 32000);
+  const isBoxTruck = String(equipmentType || '').includes('Box Truck');
   const isOverweightForDryVan =
     String(equipmentType || '').includes('53 ft Dry Van') && weightNum > 45000;
 
@@ -283,7 +284,9 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
   );
 
   const rawFreight = miles * perMileRate;
-  const minFreight = miles <= 120 ? 450 : 650;
+  const minFreight = isBoxTruck
+    ? (weightNum <= 10000 ? 275 : 350)
+    : (miles <= 120 ? 450 : 650);
   const freightRateAmount = Number(Math.max(rawFreight, minFreight).toFixed(2));
 
   const commissionPercent = getCommissionPercentByRole(role);
