@@ -134,6 +134,11 @@
       padding: 12px;
       margin-bottom: 8px;
     }
+    .meta-line {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
     .hidden { display: none !important; }
   </style>
   <link rel="stylesheet" href="/zorviko-media.css" />
@@ -194,7 +199,7 @@
         <div id="appSignupFields" class="hidden">
           <input id="appName" placeholder="Full Name" />
           <input id="appCompany" placeholder="Company Name" />
-          <input id="appPhone" placeholder="Driver Phone Number" class="hidden" />
+          <input id="appPhone" placeholder="Driver Phone Number (e.g. (555) 123-4567)" class="hidden" />
           <label class="field-label" for="appDocs" id="appDocLabel">Shipper Document (Tax ID / EIN / Business Reg #)</label>
           <input id="appDocs" placeholder="e.g. EIN-12-3456789 or Shipper Reg #" />
         </div>
@@ -255,6 +260,11 @@
       return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
     }
 
+    function formatMoney(val) {
+      const num = Number(val || 0);
+      return Number.isFinite(num) ? `$${num.toFixed(2)}` : '$0.00';
+    }
+
     function applyAppPortalDocField() {
       const cfg = appPortalDocs[appPortal] || appPortalDocs.SHIPPER;
       document.getElementById('appDocLabel').textContent = cfg.label;
@@ -306,9 +316,10 @@
     }
 
     function setAppMode(mode) {
-      appMode = mode;
-      const isSignup = mode === 'SIGNUP';
+      appMode = mode === 'SIGNUP' ? 'SIGNUP' : 'LOGIN';
+      const isSignup = appMode === 'SIGNUP';
       document.getElementById('appSignupFields').classList.toggle('hidden', !isSignup);
+      document.getElementById('appPhone').classList.toggle('hidden', !(isSignup && appPortal === 'DRIVER'));
       if (isSignup) applyAppPortalDocField();
       document.getElementById('appAuthSubmit').textContent = isSignup
         ? `Sign Up & Open ${appPortalNames[appPortal]}`
@@ -397,6 +408,9 @@
         ? appLoads.map((l) => `
             <div class="load-row">
               <div><b>${l.loadCode}</b> • Shipper: <b>${l.companyName || '—'}</b> • ${l.origin} → ${l.destination}</div>
+              <div class="meta-line">
+                ${l.miles ? `${l.miles} mi • ` : ''}${l.equipmentType || 'Load'} • Freight: <b>${formatMoney(l.freightRateAmount)}</b> • Carrier Payout: <b>${formatMoney(l.carrierNetPayout ?? l.freightRateAmount)}</b>
+              </div>
               <div style="margin-top:6px;">
                 ${appPortal === 'DRIVER' && l.status === 'NEW' ? `<button type="button" class="btn-inline" onclick="acceptAppOrder('${l.loadCode}')">Accept</button>` : ''}
                 <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="background:var(--blue-1);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;font-weight:bold;text-decoration:none;">Receipt</a>
@@ -409,7 +423,12 @@
         ? appLoads.map((l) => `
             <div class="load-row">
               <div><b>${l.loadCode}</b> • Shipper: <b>${l.companyName || '—'}</b> • Driver: <b>${l.acceptedDriverName || 'Pending'}</b> (${l.acceptedDriverCompany || 'Pending'})</div>
-              <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="background:var(--orange);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;font-weight:bold;text-decoration:none;">Open Receipt</a>
+              <div class="meta-line">
+                Freight: <b>${formatMoney(l.freightRateAmount)}</b> • Fee (${l.commissionPercent ?? 7}%): <b>${formatMoney(l.commissionAmount)}</b> • Total: <b>${formatMoney(l.totalRateAmount)}</b> • Carrier Payout: <b>${formatMoney(l.carrierNetPayout ?? l.freightRateAmount)}</b>
+              </div>
+              <div style="margin-top:6px;">
+                <a href="/receipt.html?code=${encodeURIComponent(l.loadCode)}" target="_blank" style="background:var(--orange);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;font-weight:bold;text-decoration:none;">Open Receipt</a>
+              </div>
             </div>
           `).join('')
         : '<div style="color:var(--muted);font-size:12px;">No receipts in your account yet.</div>';
@@ -423,7 +442,7 @@
           driverCompanyName: appUser.companyName || 'Verified Carrier',
           acceptedByEmail: appUser.email,
           driverName: appUser.name || 'Driver',
-          driverPhone: appUser.phone || '+1-555-0100',
+          driverPhone: appUser.phone || '(555) 010-0100',
           agreed: true,
         }),
       });
