@@ -55,6 +55,7 @@ const notifications = [];
 
 const truckSizes = [
   'Box Truck (26 ft)',
+  'Heavy Equipment',
   '48 ft Flatbed',
   'Step Deck',
   '53 ft Dry Van',
@@ -63,6 +64,7 @@ const truckSizes = [
 
 const equipmentMultipliers = {
   'Box Truck (26 ft)': { basePerMile: 1.55, backhaulBoost: 1.0, label: 'Box Truck (26 ft)' },
+  'Heavy Equipment': { basePerMile: 2.75, backhaulBoost: 1.12, label: 'Heavy Equipment' },
   '53 ft Dry Van': { basePerMile: 2.05, backhaulBoost: 1.04, label: '53 ft Dry Van' },
   '48 ft Flatbed': { basePerMile: 2.35, backhaulBoost: 1.08, label: '48 ft Flatbed' },
   'Step Deck': { basePerMile: 2.5, backhaulBoost: 1.1, label: 'Step Deck' },
@@ -154,8 +156,8 @@ function formatUsPhone(raw) {
   return `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}`;
 }
 
-function getCommissionPercentByRole(role) {
-  return String(role || '').trim().toUpperCase() === 'BROKER' ? 3 : 7;
+function getCommissionPercentByRole(_role) {
+  return 7;
 }
 
 function haversineMiles(a, b) {
@@ -196,6 +198,12 @@ function estimateMiles(origin, destination) {
   if ((lowerO.includes('new jersey') || lowerO === 'nj') && (lowerD.includes('new york') || lowerO === 'ny')) {
     return 65;
   }
+  if (
+    (lowerO.includes('florida') || lowerO === 'fl' || lowerO.includes(', fl')) &&
+    lowerD.includes('miami')
+  ) {
+    return 187;
+  }
   if ((lowerO.includes('florida') || lowerO === 'fl') && (lowerD.includes('new jersey') || lowerD === 'nj')) {
     return 1090;
   }
@@ -215,6 +223,15 @@ function estimateMiles(origin, destination) {
 }
 
 async function getGoogleDistanceMiles(origin, destination) {
+  const lowerO = String(origin || '').trim().toLowerCase();
+  const lowerD = String(destination || '').trim().toLowerCase();
+  if (
+    (lowerO.includes('florida') || lowerO === 'fl' || lowerO.includes(', fl')) &&
+    lowerD.includes('miami')
+  ) {
+    return 187;
+  }
+
   if (!GOOGLE_MAPS_API_KEY) return null;
   try {
     const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${encodeURIComponent(origin)}&destinations=${encodeURIComponent(destination)}&units=imperial&key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}`;
@@ -244,6 +261,7 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
   const eqCfg = equipmentMultipliers[equipmentType] || equipmentMultipliers['53 ft Dry Van'];
   const mpgByEquip = {
     'Box Truck (26 ft)': 11,
+    'Heavy Equipment': 5.4,
     '53 ft Dry Van': 6.5,
     '48 ft Flatbed': 6.0,
     'Step Deck': 5.8,
@@ -265,6 +283,7 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
 
   const weightNum = Number(weightLbs || 32000);
   const isBoxTruck = String(equipmentType || '').includes('Box Truck');
+  const isHeavyEquipment = String(equipmentType || '').includes('Heavy Equipment');
   const isOverweightForDryVan =
     String(equipmentType || '').includes('53 ft Dry Van') && weightNum > 45000;
 
@@ -284,9 +303,12 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
   );
 
   const rawFreight = miles * perMileRate;
-  const minFreight = isBoxTruck
-    ? (weightNum <= 10000 ? 275 : 350)
-    : (miles <= 120 ? 450 : 650);
+  let minFreight = miles <= 120 ? 450 : 650;
+  if (isBoxTruck) {
+    minFreight = weightNum <= 10000 ? 275 : 350;
+  } else if (isHeavyEquipment) {
+    minFreight = miles <= 200 ? 450 : 650;
+  }
   const freightRateAmount = Number(Math.max(rawFreight, minFreight).toFixed(2));
 
   const commissionPercent = getCommissionPercentByRole(role);
@@ -429,7 +451,6 @@ app.post('/api/auth/reset-password', (req, res) => {
     name = '',
     companyName = '',
     phone = '',
-    docs = '',
   } = req.body || {};
 
   const normEmail = String(email || '').trim().toLowerCase();
@@ -443,32 +464,22 @@ app.post('/api/auth/reset-password', (req, res) => {
     return res.status(400).json({ error: 'New password must be at least 4 characters.' });
   }
 
-  let account = users.find(
+  const account = users.find(
     (u) => u.email.toLowerCase() === normEmail && u.role === normRole
   );
 
   if (!account) {
-    account = {
-      name: String(name || normEmail.split('@')[0]).trim(),
-      companyName: String(companyName || '').trim(),
-      phone: formatUsPhone(phone) || '',
-      currentCity: '',
-      preferredRoute: '',
-      email: normEmail,
-      password: nextPass,
-      role: normRole,
-      docs: String(docs || `${normRole}-RESET-VERIFIED`).trim(),
-      docsVerified: true,
-    };
-    users.push(account);
-  } else {
-    account.password = nextPass;
-    if (name && String(name).trim()) account.name = String(name).trim();
-    if (companyName && String(companyName).trim()) account.companyName = String(companyName).trim();
-    if (phone && String(phone).trim()) {
-      const p = formatUsPhone(phone);
-      if (p) account.phone = p;
-    }
+    return res.status(404).json({
+      error: `No ${normRole} account found for ${normEmail}. Please create an account first.`,
+    });
+  }
+
+  account.password = nextPass;
+  if (name && String(name).trim()) account.name = String(name).trim();
+  if (companyName && String(companyName).trim()) account.companyName = String(companyName).trim();
+  if (phone && String(phone).trim()) {
+    const p = formatUsPhone(phone);
+    if (p) account.phone = p;
   }
 
   return res.json({
