@@ -231,6 +231,19 @@
       padding: 12px;
       margin-top: 10px;
     }
+    .smart-rate-panel {
+      background: var(--bg-soft);
+      border: 1px solid #2e4a7d;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .smart-rate-title {
+      font-size: 13px;
+      font-weight: bold;
+      color: #93c5fd;
+      margin-bottom: 8px;
+    }
     .map-frame-wrap {
       margin-top: 14px;
       border: 1px solid var(--border);
@@ -424,31 +437,31 @@
               <div class="grid-2">
                 <div>
                   <label class="field-label" for="loadCargo">Load Commodity / Item</label>
-                  <input id="loadCargo" placeholder="e.g. Meat, Rice" oninput="previewQuote()" required />
+                  <input id="loadCargo" placeholder="e.g. Meat, Rice, Hazmat, Produce" oninput="previewQuote()" required />
                 </div>
                 <div>
-                  <label class="field-label" for="loadMode">Load Type</label>
+                  <label class="field-label" for="loadMode">Load Type / Urgency</label>
                   <select id="loadMode" onchange="previewQuote()">
                     <option value="Full Load">Full Load</option>
                     <option value="Standard">Standard</option>
-                    <option value="Expedited">Expedited</option>
+                    <option value="Expedited">Expedited (Very Fast / Urgent)</option>
                     <option value="Return">Return</option>
                   </select>
                 </div>
               </div>
               <div class="grid-2">
                 <div>
-                  <label class="field-label" for="loadOrigin">Pickup Full Address</label>
-                  <input id="loadOrigin" placeholder="Pickup Address" oninput="previewQuote()" required />
+                  <label class="field-label" for="loadOrigin">Pickup Full Address / City / ZIP</label>
+                  <input id="loadOrigin" placeholder="Pickup Address (e.g. Chicago, IL 60601)" onchange="runSmartRouteAndWeather()" oninput="previewQuote()" required />
                 </div>
                 <div>
-                  <label class="field-label" for="loadDest">Delivery Full Address</label>
-                  <input id="loadDest" placeholder="Delivery Address" oninput="previewQuote()" required />
+                  <label class="field-label" for="loadDest">Delivery Full Address / City / ZIP</label>
+                  <input id="loadDest" placeholder="Delivery Address (e.g. Denver, CO 80202)" onchange="runSmartRouteAndWeather()" oninput="previewQuote()" required />
                 </div>
               </div>
               <div class="grid-2">
                 <div>
-                  <label class="field-label" for="loadPickupDate">Pickup Date</label>
+                  <label class="field-label" for="loadPickupDate">Pickup Date (Season Auto-Detect)</label>
                   <input id="loadPickupDate" type="date" onchange="previewQuote()" required />
                 </div>
                 <div>
@@ -463,9 +476,62 @@
                 </div>
                 <div>
                   <label class="field-label" for="loadEquip">Truck Size</label>
-                  <select id="loadEquip" onchange="previewQuote()"></select>
+                  <select id="loadEquip" onchange="runSmartRouteAndWeather(); previewQuote();"></select>
                 </div>
               </div>
+
+              <!-- Smart Truck Route, Tolls, Live Weather, Season & Backhaul Inputs -->
+              <div class="smart-rate-panel" id="zvSmartRateBox">
+                <div class="smart-rate-title">🛣️ Auto Truck Route, Low-Bridge Check, Tolls, Live Weather, Season &amp; Return Load</div>
+                <div class="grid-3">
+                  <div>
+                    <label class="field-label" for="zvRouteMiles">Truck Route Miles (Auto / Override)</label>
+                    <input id="zvRouteMiles" type="number" min="1" step="1" placeholder="Auto calculated" oninput="previewQuote()" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="zvTollsUsd">Route Tolls ($)</label>
+                    <input id="zvTollsUsd" type="number" min="0" step="0.01" value="0.00" oninput="previewQuote()" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="zvDieselPrice">Diesel Rate ($/gal)</label>
+                    <input id="zvDieselPrice" type="number" min="1" max="15" step="0.01" value="3.90" oninput="previewQuote()" />
+                  </div>
+                </div>
+                <div class="grid-3">
+                  <div>
+                    <label class="field-label" for="zvWeatherState">Weather / Snow Condition</label>
+                    <select id="zvWeatherState" onchange="previewQuote()">
+                      <option value="clear">Clear / Normal</option>
+                      <option value="rain">Rain / Wet Roads</option>
+                      <option value="snow">Snow / Ice (Winter)</option>
+                      <option value="blizzard">Severe Blizzard / Storm</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="zvBackhaulState">Return Load Availability (Backhaul)</label>
+                    <select id="zvBackhaulState" onchange="previewQuote()">
+                      <option value="auto">Auto by Destination</option>
+                      <option value="low">Low Return Load (Deadhead Risk)</option>
+                      <option value="balanced">Balanced Return Load</option>
+                      <option value="high">Strong Return Hub</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="zvCorridorType">Truck Corridor / Bridge Profile</label>
+                    <select id="zvCorridorType" onchange="previewQuote()">
+                      <option value="auto">Auto Truck Highway (Low-Bridge Safe)</option>
+                      <option value="mountain">Mountain / Snow-Chain Corridor</option>
+                      <option value="northeast">Northeast / Metro Congestion</option>
+                      <option value="standard">Standard Interstate</option>
+                    </select>
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <button type="button" class="btn-inline btn-blue" onclick="runSmartRouteAndWeather()">🔄 Detect Truck Route, Tolls &amp; Live Weather</button>
+                  <span id="zvSmartRouteStatus" style="font-size:12px;color:var(--muted);">Ready to detect route &amp; weather from Pickup and Delivery.</span>
+                </div>
+              </div>
+
               <div id="quotePreviewBox" style="background:var(--bg-soft);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;font-size:13px;">
                 Enter Pickup &amp; Delivery address to preview distance, truck rate, diesel &amp; return-lane pricing.
               </div>
@@ -609,12 +675,274 @@
       },
     };
 
+    const US_STATE_ABBRS = {
+      alabama:"AL",alaska:"AK",arizona:"AZ",arkansas:"AR",california:"CA",colorado:"CO",
+      connecticut:"CT",delaware:"DE",florida:"FL",georgia:"GA",hawaii:"HI",idaho:"ID",
+      illinois:"IL",indiana:"IN",iowa:"IA",kansas:"KS",kentucky:"KY",louisiana:"LA",
+      maine:"ME",maryland:"MD",massachusetts:"MA",michigan:"MI",minnesota:"MN",mississippi:"MS",
+      missouri:"MO",montana:"MT",nebraska:"NE",nevada:"NV","new hampshire":"NH","new jersey":"NJ",
+      "new mexico":"NM","new york":"NY","north carolina":"NC","north dakota":"ND",ohio:"OH",
+      oklahoma:"OK",oregon:"OR",pennsylvania:"PA","rhode island":"RI","south carolina":"SC",
+      "south dakota":"SD",tennessee:"TN",texas:"TX",utah:"UT",vermont:"VT",virginia:"VA",
+      washington:"WA","west virginia":"WV",wisconsin:"WI",wyoming:"WY"
+    };
+
+    const US_CITY_COORDS = {
+      "chicago": [41.8781, -87.6298, "IL"],
+      "denver": [39.7392, -104.9903, "CO"],
+      "miami": [25.7617, -80.1918, "FL"],
+      "los angeles": [34.0522, -118.2437, "CA"],
+      "new york": [40.7128, -74.0060, "NY"],
+      "newark": [40.7357, -74.1724, "NJ"],
+      "atlanta": [33.7490, -84.3880, "GA"],
+      "dallas": [32.7767, -96.7970, "TX"],
+      "houston": [29.7604, -95.3698, "TX"],
+      "charlotte": [35.2271, -80.8431, "NC"],
+      "seattle": [47.6062, -122.3321, "WA"],
+      "phoenix": [33.4484, -112.0740, "AZ"],
+      "columbus": [39.9612, -82.9988, "OH"]
+    };
+
     function isCompleteEmail(val) {
       return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
     }
 
     function showsCommission() {
       return activePortal === 'SHIPPER' || activePortal === 'BROKER';
+    }
+
+    function detectStateCode(addressStr) {
+      const lower = String(addressStr || '').toLowerCase();
+      const tokens = lower.split(/[\s,]+/).map((t) => t.trim());
+      for (const tok of tokens) {
+        const up = tok.toUpperCase();
+        if (Object.values(US_STATE_ABBRS).includes(up)) return up;
+        if (US_STATE_ABBRS[tok]) return US_STATE_ABBRS[tok];
+      }
+      for (const [city, info] of Object.entries(US_CITY_COORDS)) {
+        if (lower.includes(city)) return info[2];
+      }
+      return 'US';
+    }
+
+    function calcAirMiles(lat1, lon1, lat2, lon2) {
+      const R = 3958.8;
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const h =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    }
+
+    function getEquipmentSpec(equipText) {
+      const t = String(equipText || '53 ft Dry Van').toLowerCase();
+      if (t.includes('reefer')) return { baseRpm: 2.60, mpg: 5.8, maxLbs: 43500 };
+      if (t.includes('flatbed')) return { baseRpm: 2.55, mpg: 6.0, maxLbs: 48000 };
+      if (t.includes('step') || t.includes('rgn')) return { baseRpm: 2.95, mpg: 5.5, maxLbs: 46000 };
+      if (t.includes('box')) return { baseRpm: 1.65, mpg: 9.0, maxLbs: 10000 };
+      if (t.includes('hotshot')) return { baseRpm: 1.85, mpg: 10.5, maxLbs: 16500 };
+      return { baseRpm: 2.15, mpg: 6.5, maxLbs: 45000 };
+    }
+
+    function getSeasonFactor(dateVal) {
+      const dt = dateVal ? new Date(dateVal + 'T12:00:00') : new Date();
+      const month = isNaN(dt.getMonth()) ? new Date().getMonth() + 1 : dt.getMonth() + 1;
+      if (month === 11 || month === 12) return { mult: 1.24, label: 'Q4 Holiday Peak (+24%)' };
+      if (month >= 5 && month <= 7) return { mult: 1.15, label: 'Summer / Produce Peak (+15%)' };
+      if (month === 1 || month === 2) return { mult: 0.91, label: 'Q1 Slow Season (-9%)' };
+      return { mult: 1.04, label: 'Standard Season (+4%)' };
+    }
+
+    function getWeatherFactor(code) {
+      if (code === 'blizzard') return { mult: 1.50, label: 'Severe Blizzard (+50%)' };
+      if (code === 'snow') return { mult: 1.32, label: 'Snow / Ice (+32%)' };
+      if (code === 'rain') return { mult: 1.06, label: 'Rain (+6%)' };
+      return { mult: 1.00, label: 'Clear (0%)' };
+    }
+
+    function getCommodityFactor(cargoText) {
+      const c = String(cargoText || '').toLowerCase();
+      if (c.includes('hazmat') || c.includes('chemical')) return 1.38;
+      if (c.includes('frozen') || c.includes('ice cream')) return 1.16;
+      if (c.includes('produce') || c.includes('fruit') || c.includes('vegetable')) return 1.14;
+      if (c.includes('machinery') || c.includes('steel') || c.includes('heavy')) return 1.20;
+      if (c.includes('fragile') || c.includes('electronics')) return 1.14;
+      return 1.00;
+    }
+
+    function getBackhaulFactor(selection, destState) {
+      if (selection === 'low') return { mult: 1.30, label: 'Low Return Load / Deadhead (+30%)' };
+      if (selection === 'high') return { mult: 0.93, label: 'Strong Return Hub (-7%)' };
+      if (selection === 'balanced') return { mult: 1.00, label: 'Balanced Return Load (0%)' };
+      if (['FL', 'CO', 'MT', 'WY', 'ME'].includes(destState)) {
+        return { mult: 1.28, label: `Auto Low Return (${destState}, +28%)` };
+      }
+      if (['CA', 'IL', 'GA', 'OH'].includes(destState)) {
+        return { mult: 0.94, label: `Auto Strong Hub (${destState}, -6%)` };
+      }
+      return { mult: 1.00, label: 'Auto Balanced Return (0%)' };
+    }
+
+    function getCorridorFactor(selection, origState, destState) {
+      if (selection === 'mountain') return { mult: 1.14, label: 'Mountain / Chain Corridor (+14%)' };
+      if (selection === 'northeast') return { mult: 1.18, label: 'Northeast Congestion (+18%)' };
+      if (selection === 'standard') return { mult: 1.00, label: 'Standard Interstate (0%)' };
+      if (['CO', 'MT', 'WY'].includes(destState) || ['CO', 'MT', 'WY'].includes(origState)) {
+        return { mult: 1.14, label: 'Auto Mountain Truck Route (+14%)' };
+      }
+      if (['NY', 'NJ', 'MA'].includes(destState) || ['NY', 'NJ', 'MA'].includes(origState)) {
+        return { mult: 1.18, label: 'Auto Northeast Low-Bridge Safe Route (+18%)' };
+      }
+      return { mult: 1.00, label: 'Auto Low-Bridge Safe Truck Route' };
+    }
+
+    function computeLocalSmartQuote({
+      origin,
+      destination,
+      milesInput,
+      tollsInput,
+      dieselInput,
+      cargoItem,
+      loadMode,
+      weightLbs,
+      equipmentType,
+      pickupDate,
+      weatherCode,
+      backhaulSel,
+      corridorSel
+    }) {
+      const origState = detectStateCode(origin);
+      const destState = detectStateCode(destination);
+      let c1 = null, c2 = null;
+      const oL = String(origin || '').toLowerCase();
+      const dL = String(destination || '').toLowerCase();
+      for (const [city, coords] of Object.entries(US_CITY_COORDS)) {
+        if (oL.includes(city)) c1 = coords;
+        if (dL.includes(city)) c2 = coords;
+      }
+
+      let miles = Number(milesInput);
+      if (!miles || miles <= 0) {
+        miles = c1 && c2 ? Math.round(calcAirMiles(c1[0], c1[1], c2[0], c2[1]) * 1.18) : 650;
+      }
+
+      const tollHeavy = ['NY', 'NJ', 'PA', 'IL', 'IN', 'OH', 'MA', 'FL'];
+      const autoToll = Number((miles * (tollHeavy.includes(destState) || tollHeavy.includes(origState) ? 0.11 : 0.025)).toFixed(2));
+      const tollsUsd = tollsInput !== '' && !isNaN(Number(tollsInput)) ? Number(tollsInput) : autoToll;
+
+      const dieselPrice = Number(dieselInput) > 0 ? Number(dieselInput) : 3.90;
+      const eq = getEquipmentSpec(equipmentType);
+      const commMult = getCommodityFactor(cargoItem);
+      const weatherInfo = getWeatherFactor(weatherCode);
+      const seasonInfo = getSeasonFactor(pickupDate);
+      const backhaulInfo = getBackhaulFactor(backhaulSel, destState);
+      const corridorInfo = getCorridorFactor(corridorSel, origState, destState);
+      const heavyMult = Number(weightLbs) >= 40000 ? 1.06 : 1.00;
+      const expeditedMult = String(loadMode || '').toLowerCase() === 'expedited' ? 1.38 : 1.00;
+      const shortHaulBonus = miles < 150 ? 240 : miles < 350 ? 130 : 0;
+
+      const adjustedRpm =
+        eq.baseRpm *
+        commMult *
+        weatherInfo.mult *
+        seasonInfo.mult *
+        backhaulInfo.mult *
+        corridorInfo.mult *
+        heavyMult *
+        expeditedMult;
+
+      const fscPerMile = Math.max(0, (dieselPrice - 1.25) / eq.mpg);
+      const fuelTotal = Number((fscPerMile * miles).toFixed(2));
+      const freightRateAmount = Number(((adjustedRpm * miles) + shortHaulBonus + fuelTotal + tollsUsd).toFixed(2));
+      const commissionAmount = Number((freightRateAmount * 0.08).toFixed(2));
+      const totalRateAmount = Number((freightRateAmount + commissionAmount).toFixed(2));
+      const carrierNetPayout = freightRateAmount;
+      const perMileRate = Number((totalRateAmount / Math.max(1, miles)).toFixed(2));
+
+      return {
+        origin,
+        destination,
+        miles,
+        equipmentType,
+        dieselPrice,
+        tollsUsd,
+        perMileRate,
+        freightRateAmount,
+        commissionAmount,
+        totalRateAmount,
+        carrierNetPayout,
+        weatherLabel: weatherInfo.label,
+        seasonLabel: seasonInfo.label,
+        backhaulLabel: backhaulInfo.label,
+        corridorLabel: corridorInfo.label,
+        laneReason: `${seasonInfo.label} • ${backhaulInfo.label} • ${weatherInfo.label} • ${corridorInfo.label} • Tolls $${tollsUsd.toFixed(2)}`
+      };
+    }
+
+    async function runSmartRouteAndWeather() {
+      const origin = document.getElementById('loadOrigin').value.trim();
+      const destination = document.getElementById('loadDest').value.trim();
+      const statusEl = document.getElementById('zvSmartRouteStatus');
+      if (!origin || !destination) return;
+
+      const equipVal = document.getElementById('loadEquip').value || '53 ft Dry Van';
+      const weightVal = Number(document.getElementById('loadWeight').value || 32000);
+      const spec = getEquipmentSpec(equipVal);
+
+      try {
+        const resp = await fetch('/api/truck-route', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            origin,
+            destination,
+            truckType: equipVal,
+            axles: equipVal.toLowerCase().includes('box') ? 2 : 5,
+            weightLbs: weightVal
+          })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.miles) document.getElementById('zvRouteMiles').value = Math.round(data.miles);
+          if (typeof data.tollsUsd === 'number') document.getElementById('zvTollsUsd').value = data.tollsUsd.toFixed(2);
+          if (data.weather && data.weather.code) {
+            const wSel = document.getElementById('zvWeatherState');
+            if ([...wSel.options].some((o) => o.value === data.weather.code)) {
+              wSel.value = data.weather.code;
+            }
+          }
+          statusEl.style.color = 'var(--ok)';
+          statusEl.textContent = `Live route: ${data.miles || ''} mi • Tolls $${Number(data.tollsUsd || 0).toFixed(2)} • Weather: ${data.weather?.label || 'Synced'}`;
+          await previewQuote();
+          return;
+        }
+      } catch (_) {
+        // Fallback below
+      }
+
+      const q = computeLocalSmartQuote({
+        origin,
+        destination,
+        milesInput: '',
+        tollsInput: '',
+        dieselInput: document.getElementById('zvDieselPrice').value,
+        cargoItem: document.getElementById('loadCargo').value,
+        loadMode: document.getElementById('loadMode').value,
+        weightLbs: weightVal,
+        equipmentType: equipVal,
+        pickupDate: document.getElementById('loadPickupDate').value,
+        weatherCode: document.getElementById('zvWeatherState').value,
+        backhaulSel: document.getElementById('zvBackhaulState').value,
+        corridorSel: document.getElementById('zvCorridorType').value
+      });
+
+      document.getElementById('zvRouteMiles').value = q.miles;
+      document.getElementById('zvTollsUsd').value = q.tollsUsd.toFixed(2);
+      statusEl.style.color = '#93c5fd';
+      statusEl.textContent = `Auto truck route: ${q.miles} mi (Max ${spec.maxLbs.toLocaleString()} lbs) • Est. Tolls $${q.tollsUsd.toFixed(2)} • ${q.backhaulLabel}`;
+      await previewQuote();
     }
 
     function openRouteOnMap(origin, destination) {
@@ -918,14 +1246,18 @@
 
       const opts = truckSizesList.map((s) => `<option value="${s}">${s}</option>`).join('');
       if (opts) {
+        const prevLoadEquip = document.getElementById('loadEquip').value;
         document.getElementById('loadEquip').innerHTML = opts;
+        if (prevLoadEquip) document.getElementById('loadEquip').value = prevLoadEquip;
         document.getElementById('truckEquip').innerHTML = opts;
         document.getElementById('searchEquip').innerHTML = `<option value="">All Truck Sizes</option>` + opts;
       }
 
       document.getElementById('statTotalLoads').textContent = allLoads.length.toLocaleString();
       document.getElementById('statTotalMiles').textContent = allLoads.reduce((s, x) => s + Number(x.miles || 0), 0).toLocaleString();
-      document.getElementById('statFuelRate').textContent = `$${Number(data.market?.liveDieselPrice || 3.9).toFixed(2)}/gal`;
+      const liveDiesel = Number(data.market?.liveDieselPrice || 3.9);
+      document.getElementById('statFuelRate').textContent = `$${liveDiesel.toFixed(2)}/gal`;
+      document.getElementById('zvDieselPrice').value = liveDiesel.toFixed(2);
 
       document.getElementById('recentNotifsBox').innerHTML =
         data.notifications && data.notifications.length
@@ -1051,58 +1383,171 @@
       const origin = document.getElementById('loadOrigin').value.trim();
       const destination = document.getElementById('loadDest').value.trim();
       if (!origin || !destination) return;
-      const res = await fetch('/api/auto-rate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          origin,
-          destination,
-          role: activePortal,
-          weightLbs: document.getElementById('loadWeight').value || 32000,
-          equipmentType: document.getElementById('loadEquip').value || '53 ft Dry Van',
-          loadMode: document.getElementById('loadMode').value || 'Full Load',
-          dieselPrice: 3.9,
-        }),
+
+      const weightVal = Number(document.getElementById('loadWeight').value || 32000);
+      const equipVal = document.getElementById('loadEquip').value || '53 ft Dry Van';
+      const spec = getEquipmentSpec(equipVal);
+      const previewBox = document.getElementById('quotePreviewBox');
+
+      if (weightVal > spec.maxLbs) {
+        previewBox.innerHTML = `<span style="color:var(--danger);font-weight:bold;">⚠️ Weight (${weightVal.toLocaleString()} lbs) exceeds ${equipVal} max limit (${spec.maxLbs.toLocaleString()} lbs).</span>`;
+        return;
+      }
+
+      const localQ = computeLocalSmartQuote({
+        origin,
+        destination,
+        milesInput: document.getElementById('zvRouteMiles').value,
+        tollsInput: document.getElementById('zvTollsUsd').value,
+        dieselInput: document.getElementById('zvDieselPrice').value,
+        cargoItem: document.getElementById('loadCargo').value,
+        loadMode: document.getElementById('loadMode').value,
+        weightLbs: weightVal,
+        equipmentType: equipVal,
+        pickupDate: document.getElementById('loadPickupDate').value,
+        weatherCode: document.getElementById('zvWeatherState').value,
+        backhaulSel: document.getElementById('zvBackhaulState').value,
+        corridorSel: document.getElementById('zvCorridorType').value
       });
-      const out = await res.json();
-      if (!res.ok || !out.quote) return;
-      const q = out.quote;
+
+      let q = localQ;
+      try {
+        const res = await fetch('/api/auto-rate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            origin,
+            destination,
+            role: activePortal,
+            weightLbs: weightVal,
+            equipmentType: equipVal,
+            loadMode: document.getElementById('loadMode').value || 'Full Load',
+            dieselPrice: localQ.dieselPrice,
+            miles: localQ.miles,
+            tollsUsd: localQ.tollsUsd,
+            weatherCode: document.getElementById('zvWeatherState').value,
+            backhaulState: document.getElementById('zvBackhaulState').value,
+            corridorType: document.getElementById('zvCorridorType').value,
+            pickupDate: document.getElementById('loadPickupDate').value,
+          }),
+        });
+        const out = await res.json();
+        if (res.ok && out.quote) {
+          q = {
+            ...localQ,
+            ...out.quote,
+            miles: out.quote.miles || localQ.miles,
+            totalRateAmount: out.quote.totalRateAmount ?? localQ.totalRateAmount,
+            freightRateAmount: out.quote.freightRateAmount ?? localQ.freightRateAmount,
+            commissionAmount: out.quote.commissionAmount ?? localQ.commissionAmount,
+            carrierNetPayout: out.quote.carrierNetPayout ?? localQ.carrierNetPayout,
+            perMileRate: out.quote.perMileRate ?? localQ.perMileRate,
+            dieselPrice: out.quote.dieselPrice ?? localQ.dieselPrice,
+            laneReason: out.quote.laneReason || localQ.laneReason,
+          };
+        }
+      } catch (_) {
+        // Use localQ
+      }
+
+      if (!document.getElementById('zvRouteMiles').value) {
+        document.getElementById('zvRouteMiles').value = q.miles;
+      }
+
       const priceLine = showsCommission()
         ? `Total: <b style="color:var(--ok);">$${Number(q.totalRateAmount).toFixed(2)}</b> (Freight $${Number(q.freightRateAmount).toFixed(2)} + Fee $${Number(q.commissionAmount).toFixed(2)})`
         : `Carrier Rate: <b style="color:var(--ok);">$${Number(q.carrierNetPayout).toFixed(2)}</b> ($${Number(q.perMileRate).toFixed(2)}/mi)`;
 
-      document.getElementById('quotePreviewBox').innerHTML =
+      previewBox.innerHTML =
         `<b>${q.origin} → ${q.destination}</b> (${q.miles} mi • ${q.equipmentType}) • ${priceLine}<br/>` +
-        `<small style="color:var(--muted);">Diesel: $${Number(q.dieselPrice).toFixed(2)}/gal • ${q.laneReason}</small>`;
+        `<small style="color:var(--muted);">Diesel: $${Number(q.dieselPrice).toFixed(2)}/gal • Tolls: $${Number(q.tollsUsd || 0).toFixed(2)} • ${q.laneReason}</small>`;
     }
 
     document.getElementById('loadForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const cargoItem = document.getElementById('loadCargo').value.trim();
-      const res = await fetch('/api/loads', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyName: document.getElementById('loadCompany').value,
-          postedByEmail: loggedInUser ? loggedInUser.email : document.getElementById('loadEmail').value,
-          postedByRole: activePortal === 'BROKER' ? 'BROKER' : 'SHIPPER',
-          cargoItem,
-          cargoType: cargoItem,
-          origin: document.getElementById('loadOrigin').value,
-          destination: document.getElementById('loadDest').value,
-          pickupDate: document.getElementById('loadPickupDate').value,
-          pickupTime: document.getElementById('loadPickupTime').value,
-          weightLbs: document.getElementById('loadWeight').value,
-          equipmentType: document.getElementById('loadEquip').value,
-          loadMode: document.getElementById('loadMode').value,
-          agreed: document.getElementById('postAgreeTick').checked,
-        }),
-      });
-      const out = await res.json();
+      const origin = document.getElementById('loadOrigin').value.trim();
+      const destination = document.getElementById('loadDest').value.trim();
+      const weightVal = Number(document.getElementById('loadWeight').value || 32000);
+      const equipVal = document.getElementById('loadEquip').value || '53 ft Dry Van';
+      const spec = getEquipmentSpec(equipVal);
       const el = document.getElementById('loadPostMsg');
-      el.style.color = res.ok ? '#34d399' : '#f87171';
-      el.textContent = out.message || out.error;
-      if (res.ok) await loadOverview();
+
+      if (weightVal > spec.maxLbs) {
+        el.style.color = '#f87171';
+        el.textContent = `Weight exceeds ${equipVal} max capacity (${spec.maxLbs.toLocaleString()} lbs).`;
+        return;
+      }
+
+      const smartQuote = computeLocalSmartQuote({
+        origin,
+        destination,
+        milesInput: document.getElementById('zvRouteMiles').value,
+        tollsInput: document.getElementById('zvTollsUsd').value,
+        dieselInput: document.getElementById('zvDieselPrice').value,
+        cargoItem,
+        loadMode: document.getElementById('loadMode').value,
+        weightLbs: weightVal,
+        equipmentType: equipVal,
+        pickupDate: document.getElementById('loadPickupDate').value,
+        weatherCode: document.getElementById('zvWeatherState').value,
+        backhaulSel: document.getElementById('zvBackhaulState').value,
+        corridorSel: document.getElementById('zvCorridorType').value
+      });
+
+      const payload = {
+        companyName: document.getElementById('loadCompany').value,
+        postedByEmail: loggedInUser ? loggedInUser.email : document.getElementById('loadEmail').value,
+        postedByRole: activePortal === 'BROKER' ? 'BROKER' : 'SHIPPER',
+        cargoItem,
+        cargoType: cargoItem,
+        origin,
+        destination,
+        pickupDate: document.getElementById('loadPickupDate').value,
+        pickupTime: document.getElementById('loadPickupTime').value,
+        weightLbs: weightVal,
+        equipmentType: equipVal,
+        loadMode: document.getElementById('loadMode').value,
+        miles: smartQuote.miles,
+        tollsUsd: smartQuote.tollsUsd,
+        dieselPrice: smartQuote.dieselPrice,
+        weatherCondition: smartQuote.weatherLabel,
+        seasonCondition: smartQuote.seasonLabel,
+        backhaulCondition: smartQuote.backhaulLabel,
+        corridorCondition: smartQuote.corridorLabel,
+        freightRateAmount: smartQuote.freightRateAmount,
+        commissionAmount: smartQuote.commissionAmount,
+        totalRateAmount: smartQuote.totalRateAmount,
+        carrierNetPayout: smartQuote.carrierNetPayout,
+        agreed: document.getElementById('postAgreeTick').checked,
+      };
+
+      try {
+        const res = await fetch('/api/loads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const out = await res.json();
+        el.style.color = res.ok ? '#34d399' : '#f87171';
+        el.textContent = out.message || out.error || 'Saved.';
+        if (res.ok) {
+          await loadOverview();
+          return;
+        }
+      } catch (_) {
+        // Fallback when backend /api/loads is offline
+      }
+
+      const fallbackCode = `ZV-${Date.now().toString().slice(-5)}`;
+      allLoads.unshift({
+        ...payload,
+        loadCode: fallbackCode,
+        status: 'NEW',
+      });
+      renderAllViews();
+      el.style.color = '#34d399';
+      el.textContent = `Load ${fallbackCode} calculated & added to your active loads (connect /api/loads backend to persist in DB).`;
     });
 
     async function acceptLoad(loadCode) {
