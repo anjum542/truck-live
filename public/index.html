@@ -244,6 +244,17 @@
       color: #93c5fd;
       margin-bottom: 8px;
     }
+    .auto-truck-hint {
+      font-size: 12px;
+      color: #93c5fd;
+      margin-top: -4px;
+      margin-bottom: 8px;
+      line-height: 1.35;
+    }
+    .auto-truck-hint.warn {
+      color: var(--danger);
+      font-weight: bold;
+    }
     .map-frame-wrap {
       margin-top: 14px;
       border: 1px solid var(--border);
@@ -437,7 +448,7 @@
               <div class="grid-2">
                 <div>
                   <label class="field-label" for="loadCargo">Load Commodity / Item</label>
-                  <input id="loadCargo" placeholder="e.g. Meat, Rice, Hazmat, Produce" oninput="previewQuote()" required />
+                  <input id="loadCargo" placeholder="e.g. Meat, Rice, Hazmat, Produce" oninput="onWeightOrCargoChange()" required />
                 </div>
                 <div>
                   <label class="field-label" for="loadMode">Load Type / Urgency</label>
@@ -472,11 +483,12 @@
               <div class="grid-2">
                 <div>
                   <label class="field-label" for="loadWeight">Cargo Weight (lbs)</label>
-                  <input id="loadWeight" type="number" min="1" max="80000" value="32000" oninput="previewQuote()" required />
+                  <input id="loadWeight" type="number" min="1" max="80000" value="32000" oninput="onWeightOrCargoChange()" required />
                 </div>
                 <div>
-                  <label class="field-label" for="loadEquip">Truck Size</label>
-                  <select id="loadEquip" onchange="runSmartRouteAndWeather(); previewQuote();"></select>
+                  <label class="field-label" for="loadEquip">Truck Size (Auto by Weight &amp; Cargo)</label>
+                  <select id="loadEquip" onchange="onManualEquipChange()"></select>
+                  <div id="zvAutoTruckHint" class="auto-truck-hint">Auto truck selection active.</div>
                 </div>
               </div>
 
@@ -649,6 +661,16 @@
     let acceptBellEnabled = true;
     let lastAcceptedBannerText = '';
 
+    const DEFAULT_TRUCK_OPTIONS = [
+      'Sprinter / Cargo Van',
+      '26 ft Box Truck',
+      'Hotshot (40 ft)',
+      '53 ft Dry Van',
+      '53 ft Reefer',
+      '48 ft Flatbed',
+      'Step Deck / RGN'
+    ];
+
     const portalLabels = {
       SHIPPER: 'Shipper Portal',
       BROKER: 'Broker Portal',
@@ -711,6 +733,165 @@
       return activePortal === 'SHIPPER' || activePortal === 'BROKER';
     }
 
+    function ensureEquipmentOptionsPopulated() {
+      const selectEl = document.getElementById('loadEquip');
+      if (!selectEl) return;
+      const sourceList = (truckSizesList && truckSizesList.length) ? truckSizesList : DEFAULT_TRUCK_OPTIONS;
+      if (!selectEl.options.length) {
+        selectEl.innerHTML = sourceList.map((s) => `<option value="${s}">${s}</option>`).join('');
+      }
+    }
+
+    function pickBestMatchingOption(selectEl, targetType) {
+      if (!selectEl || !selectEl.options.length) return '';
+      const t = String(targetType || '').toLowerCase();
+
+      const matchByTokens = (tokens) => {
+        for (const opt of selectEl.options) {
+          const ov = opt.value.toLowerCase();
+          if (tokens.some((k) => ov.includes(k))) return opt.value;
+        }
+        return '';
+      };
+
+      if (t.includes('reefer')) return matchByTokens(['reefer', 'refrigerated', 'temp']) || selectEl.options[0].value;
+      if (t.includes('step') || t.includes('rgn') || t.includes('heavy')) return matchByTokens(['step', 'rgn', 'heavy', 'lowboy', 'flatbed']) || selectEl.options[0].value;
+      if (t.includes('flatbed')) return matchByTokens(['flatbed', 'step', 'open']) || selectEl.options[0].value;
+      if (t.includes('sprinter') || t.includes('cargo van') || t.includes('van')) return matchByTokens(['sprinter', 'van', 'box']) || selectEl.options[0].value;
+      if (t.includes('hotshot')) return matchByTokens(['hotshot', 'flatbed', 'box']) || selectEl.options[0].value;
+      if (t.includes('box')) return matchByTokens(['box', '26', 'dry van']) || selectEl.options[0].value;
+      return matchByTokens(['dry van', '53', 'van']) || selectEl.options[0].value;
+    }
+
+    function recommendTruckByWeightAndCargo(weightLbs, cargoText = '') {
+      const w = Number(weightLbs);
+      const c = String(cargoText || '').toLowerCase().trim();
+
+      const reeferWords = [
+        'meat', 'beef', 'chicken', 'pork', 'fish', 'seafood',
+        'dairy', 'milk', 'cheese', 'ice cream', 'frozen',
+        'produce', 'fruit', 'vegetable', 'vegetables', 'floral',
+        'pharma', 'vaccine', 'chocolate', 'perishable'
+      ];
+      const flatbedWords = [
+        'steel', 'lumber', 'timber', 'machinery', 'machine',
+        'coil', 'coils', 'pipe', 'pipes', 'rebar', 'construction',
+        'tractor', 'equipment', 'heavy', 'oversized'
+      ];
+
+      if (!w || w <= 0) {
+        return {
+          idealType: '53 ft Dry Van',
+          reason: 'Enter Cargo Weight (lbs) to auto-select the right truck.',
+          warning: ''
+        };
+      }
+
+      if (reeferWords.some((k) => c.includes(k))) {
+        return {
+          idealType: '53 ft Reefer',
+          reason: `Auto-selected 53 ft Reefer for "${cargoText}" (${w.toLocaleString()} lbs).`,
+          warning: w > 43500 ? `Weight (${w.toLocaleString()} lbs) exceeds typical 53 ft Reefer payload (~43,500 lbs).` : ''
+        };
+      }
+
+      if (flatbedWords.some((k) => c.includes(k))) {
+        if (w > 48000) {
+          return {
+            idealType: 'Step Deck / RGN',
+            reason: `Auto-selected Step Deck / Heavy Haul for ${w.toLocaleString()} lbs ("${cargoText}").`,
+            warning: w > 46000 ? `Heavy load (${w.toLocaleString()} lbs): verify axle/permit limits.` : ''
+          };
+        }
+        return {
+          idealType: '48 ft Flatbed',
+          reason: `Auto-selected 48 ft Flatbed for "${cargoText}" (${w.toLocaleString()} lbs).`,
+          warning: ''
+        };
+      }
+
+      if (w <= 3500) {
+        return {
+          idealType: 'Sprinter / Cargo Van',
+          reason: `Auto-selected Sprinter / Cargo Van for ${w.toLocaleString()} lbs (up to 3,500 lbs).`,
+          warning: ''
+        };
+      }
+      if (w <= 10000) {
+        return {
+          idealType: '26 ft Box Truck',
+          reason: `Auto-selected 26 ft Box Truck for ${w.toLocaleString()} lbs (up to 10,000 lbs).`,
+          warning: ''
+        };
+      }
+      if (w <= 16500 && (c.includes('hotshot') || c.includes('skid') || c.includes('pallet'))) {
+        return {
+          idealType: 'Hotshot (40 ft)',
+          reason: `Auto-selected Hotshot for ${w.toLocaleString()} lbs.`,
+          warning: ''
+        };
+      }
+      if (w <= 45000) {
+        return {
+          idealType: '53 ft Dry Van',
+          reason: `Auto-selected 53 ft Dry Van for ${w.toLocaleString()} lbs (up to 45,000 lbs).`,
+          warning: ''
+        };
+      }
+
+      return {
+        idealType: 'Step Deck / RGN',
+        reason: `Weight ${w.toLocaleString()} lbs exceeds standard 53 ft Dry Van payload (~45,000 lbs).`,
+        warning: `Overweight / heavy load (${w.toLocaleString()} lbs): check permit & axle limits.`
+      };
+    }
+
+    function autoSelectTruckByWeightAndCargo(forceSelect = true) {
+      ensureEquipmentOptionsPopulated();
+      const weightVal = document.getElementById('loadWeight').value;
+      const cargoVal = document.getElementById('loadCargo').value;
+      const selectEl = document.getElementById('loadEquip');
+      const hintEl = document.getElementById('zvAutoTruckHint');
+
+      const rec = recommendTruckByWeightAndCargo(weightVal, cargoVal);
+      if (forceSelect && selectEl) {
+        selectEl.value = pickBestMatchingOption(selectEl, rec.idealType);
+      }
+
+      if (hintEl) {
+        if (rec.warning) {
+          hintEl.className = 'auto-truck-hint warn';
+          hintEl.textContent = `⚠️ ${rec.warning}`;
+        } else {
+          hintEl.className = 'auto-truck-hint';
+          hintEl.textContent = `✅ ${rec.reason}`;
+        }
+      }
+    }
+
+    function onWeightOrCargoChange() {
+      autoSelectTruckByWeightAndCargo(true);
+      previewQuote();
+    }
+
+    function onManualEquipChange() {
+      const weightVal = Number(document.getElementById('loadWeight').value || 0);
+      const equipVal = document.getElementById('loadEquip').value;
+      const spec = getEquipmentSpec(equipVal);
+      const hintEl = document.getElementById('zvAutoTruckHint');
+      if (hintEl && weightVal > 0) {
+        if (weightVal > spec.maxLbs) {
+          hintEl.className = 'auto-truck-hint warn';
+          hintEl.textContent = `⚠️ Selected ${equipVal} max payload is ~${spec.maxLbs.toLocaleString()} lbs (current: ${weightVal.toLocaleString()} lbs).`;
+        } else {
+          hintEl.className = 'auto-truck-hint';
+          hintEl.textContent = `Manual selection: ${equipVal} (fits ${weightVal.toLocaleString()} lbs).`;
+        }
+      }
+      runSmartRouteAndWeather();
+      previewQuote();
+    }
+
     function detectStateCode(addressStr) {
       const lower = String(addressStr || '').toLowerCase();
       const tokens = lower.split(/[\s,]+/).map((t) => t.trim());
@@ -743,6 +924,7 @@
       if (t.includes('step') || t.includes('rgn')) return { baseRpm: 2.95, mpg: 5.5, maxLbs: 46000 };
       if (t.includes('box')) return { baseRpm: 1.65, mpg: 9.0, maxLbs: 10000 };
       if (t.includes('hotshot')) return { baseRpm: 1.85, mpg: 10.5, maxLbs: 16500 };
+      if (t.includes('sprinter') || t.includes('van')) return { baseRpm: 1.35, mpg: 14.0, maxLbs: 3500 };
       return { baseRpm: 2.15, mpg: 6.5, maxLbs: 45000 };
     }
 
@@ -1006,6 +1188,7 @@
       syncPrivacyLockState();
       switchSection('DASHBOARD');
       await loadOverview();
+      autoSelectTruckByWeightAndCargo(true);
       await previewQuote();
     }
 
@@ -1223,6 +1406,7 @@
       syncPrivacyLockState();
       switchSection('DASHBOARD');
       await loadOverview();
+      autoSelectTruckByWeightAndCargo(true);
       await previewQuote();
     });
 
@@ -1244,13 +1428,13 @@
       allTrucks = data.trucks || [];
       truckSizesList = data.truckSizes || [];
 
-      const opts = truckSizesList.map((s) => `<option value="${s}">${s}</option>`).join('');
+      const sizesSource = truckSizesList.length ? truckSizesList : DEFAULT_TRUCK_OPTIONS;
+      const opts = sizesSource.map((s) => `<option value="${s}">${s}</option>`).join('');
       if (opts) {
-        const prevLoadEquip = document.getElementById('loadEquip').value;
         document.getElementById('loadEquip').innerHTML = opts;
-        if (prevLoadEquip) document.getElementById('loadEquip').value = prevLoadEquip;
         document.getElementById('truckEquip').innerHTML = opts;
         document.getElementById('searchEquip').innerHTML = `<option value="">All Truck Sizes</option>` + opts;
+        autoSelectTruckByWeightAndCargo(true);
       }
 
       document.getElementById('statTotalLoads').textContent = allLoads.length.toLocaleString();
@@ -1622,6 +1806,8 @@
       if (res.ok) await loadOverview();
     });
 
+    ensureEquipmentOptionsPopulated();
+    autoSelectTruckByWeightAndCargo(true);
     renderAcceptAlertBanner();
     setAuthMode('LOGIN');
     applyPortalVisibility();
