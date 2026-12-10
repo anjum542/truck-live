@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -7,13 +8,12 @@ const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || '';
 const HERE_API_KEY = process.env.HERE_API_KEY || '';
 const TOLLGURU_API_KEY = process.env.TOLLGURU_API_KEY || '';
 const OPENWEATHER_API_KEY = process.env.OPENWEATHER_API_KEY || process.env.WEATHER_API_KEY || '';
+const DB_FILE_PATH = path.join(__dirname, 'zorviko-db.json');
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-const users = [];
-const paymentMethods = {};
-const loads = [
+const defaultInitialLoads = [
   {
     loadCode: 'ZV-784562',
     companyName: 'Apex Cold Chain',
@@ -58,8 +58,58 @@ const loads = [
   },
 ];
 
+const users = [];
+const paymentMethods = {};
+const loads = [];
 const trucks = [];
 const notifications = [];
+
+function loadDatabaseFromFile() {
+  try {
+    if (!fs.existsSync(DB_FILE_PATH)) {
+      loads.push(...defaultInitialLoads);
+      saveDatabaseToFile();
+      return;
+    }
+    const raw = fs.readFileSync(DB_FILE_PATH, 'utf8');
+    const parsed = JSON.parse(raw || '{}');
+
+    if (Array.isArray(parsed.users)) users.push(...parsed.users);
+    if (parsed.paymentMethods && typeof parsed.paymentMethods === 'object') {
+      Object.assign(paymentMethods, parsed.paymentMethods);
+    }
+    if (Array.isArray(parsed.loads) && parsed.loads.length > 0) {
+      loads.push(...parsed.loads);
+    } else {
+      loads.push(...defaultInitialLoads);
+    }
+    if (Array.isArray(parsed.trucks)) trucks.push(...parsed.trucks);
+    if (Array.isArray(parsed.notifications)) notifications.push(...parsed.notifications);
+  } catch (err) {
+    console.error('Database read error, using default loads:', err.message);
+    if (loads.length === 0) {
+      loads.push(...defaultInitialLoads);
+    }
+  }
+}
+
+function saveDatabaseToFile() {
+  try {
+    const payload = {
+      users,
+      paymentMethods,
+      loads,
+      trucks,
+      notifications,
+      updatedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(DB_FILE_PATH, JSON.stringify(payload, null, 2), 'utf8');
+  } catch (err) {
+    console.error('Database write error:', err.message);
+  }
+}
+
+loadDatabaseFromFile();
 
 const truckSizes = [
   'Box Truck (26 ft)',
@@ -615,6 +665,7 @@ app.post('/api/auth/account', (req, res) => {
     docsVerified: true,
   };
   users.push(created);
+  saveDatabaseToFile();
 
   return res.json({
     message: `${normRole} account created.`,
@@ -668,6 +719,7 @@ app.post('/api/auth/reset-password', (req, res) => {
     const p = formatUsPhone(phone);
     if (p) account.phone = p;
   }
+  saveDatabaseToFile();
 
   return res.json({
     message: `Password reset successfully for ${normEmail} (${normRole}).`,
@@ -715,6 +767,7 @@ app.post('/api/stripe/demo-card', (req, res) => {
     last4,
     updatedAt: new Date().toISOString(),
   };
+  saveDatabaseToFile();
 
   return res.json({
     message: `Demo card ending in ${last4} attached to ${normRole}.`,
@@ -941,6 +994,7 @@ app.post('/api/loads', async (req, res) => {
     detail: `${newLoad.origin} → ${newLoad.destination} (${newLoad.equipmentType})`,
     time: new Date().toLocaleTimeString(),
   });
+  saveDatabaseToFile();
 
   return res.json({
     message: `Load ${loadCode} posted.`,
@@ -998,6 +1052,7 @@ app.post('/api/loads/:code/accept', (req, res) => {
       time: new Date().toLocaleTimeString(),
     });
   }
+  saveDatabaseToFile();
 
   return res.json({
     message: `Order ${code} accepted.`,
@@ -1017,6 +1072,8 @@ app.patch('/api/driver/company', (req, res) => {
   user.companyName = removedFromCompany
     ? 'UNASSIGNED'
     : String(companyName || 'UNASSIGNED').trim();
+  saveDatabaseToFile();
+
   return res.json({
     message: `Company reference updated to ${user.companyName}.`,
     user,
@@ -1057,6 +1114,7 @@ app.post('/api/trucks', (req, res) => {
     restMode: Boolean(restMode),
   };
   trucks.unshift(entry);
+  saveDatabaseToFile();
 
   return res.json({
     message: `Truck ${entry.truckUnit} saved.`,
@@ -1119,5 +1177,5 @@ app.get('/api/receipt/:code', (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`ZORVIKO server running on http://localhost:${PORT}`);
+  console.log(`ZORVIKO server running on http://localhost:${PORT} (DB: ${DB_FILE_PATH})`);
 });
