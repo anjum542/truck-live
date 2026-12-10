@@ -78,7 +78,35 @@ async function initPostgres() {
     CREATE TABLE IF NOT EXISTS loads (
       load_code TEXT PRIMARY KEY,
       seq_id BIGSERIAL,
+      posted_by_email TEXT NOT NULL DEFAULT '',
+      posted_by_role TEXT NOT NULL DEFAULT 'SHIPPER',
+      status TEXT NOT NULL DEFAULT 'NEW',
+      origin TEXT NOT NULL DEFAULT '',
+      destination TEXT NOT NULL DEFAULT '',
+      cargo_item TEXT NOT NULL DEFAULT '',
+      company_name TEXT NOT NULL DEFAULT '',
+      equipment_type TEXT NOT NULL DEFAULT '',
+      load_mode TEXT NOT NULL DEFAULT 'Full Load',
+      pickup_date_iso TEXT NOT NULL DEFAULT '',
+      weight_lbs NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      miles NUMERIC(10, 2) NOT NULL DEFAULT 0,
+      total_rate_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      accepted_by_email TEXT NOT NULL DEFAULT '',
+      accepted_driver_company TEXT NOT NULL DEFAULT '',
+      accepted_driver_phone TEXT NOT NULL DEFAULT '',
+      accepted_driver_name TEXT NOT NULL DEFAULT '',
+      accepted_truck_unit TEXT NOT NULL DEFAULT '',
       data_json JSONB NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_loads_seq_id ON loads (seq_id DESC);
+    CREATE INDEX IF NOT EXISTS idx_loads_status ON loads (status);
+    CREATE INDEX IF NOT EXISTS idx_loads_posted_by ON loads (LOWER(posted_by_email), posted_by_role);
+    CREATE INDEX IF NOT EXISTS idx_loads_equipment ON loads (equipment_type);
+    CREATE INDEX IF NOT EXISTS idx_loads_pickup_date ON loads (pickup_date_iso);
+    CREATE INDEX IF NOT EXISTS idx_loads_total_rate ON loads (total_rate_amount);
+    CREATE INDEX IF NOT EXISTS idx_loads_search_gin ON loads USING GIN (
+      to_tsvector('simple', COALESCE(load_code, '') || ' ' || COALESCE(origin, '') || ' ' || COALESCE(destination, '') || ' ' || COALESCE(cargo_item, '') || ' ' || COALESCE(company_name, ''))
     );
 
     CREATE TABLE IF NOT EXISTS trucks (
@@ -121,11 +149,6 @@ async function upsertUserPg(userObj) {
   );
 }
 
-async function getAllLoadsPg() {
-  const res = await pool.query('SELECT data_json FROM loads ORDER BY seq_id DESC');
-  return res.rows.map((r) => r.data_json);
-}
-
 async function findLoadByCodePg(code) {
   const res = await pool.query(
     'SELECT data_json FROM loads WHERE UPPER(load_code) = UPPER($1) LIMIT 1',
@@ -136,11 +159,187 @@ async function findLoadByCodePg(code) {
 
 async function upsertLoadPg(loadObj) {
   await pool.query(
-    `INSERT INTO loads (load_code, data_json)
-     VALUES ($1, $2::jsonb)
-     ON CONFLICT (load_code) DO UPDATE SET data_json = EXCLUDED.data_json`,
-    [String(loadObj.loadCode).trim(), JSON.stringify(loadObj)]
+    `INSERT INTO loads (
+      load_code, posted_by_email, posted_by_role, status,
+      origin, destination, cargo_item, company_name,
+      equipment_type, load_mode, pickup_date_iso,
+      weight_lbs, miles, total_rate_amount,
+      accepted_by_email, accepted_driver_company, accepted_driver_phone,
+      accepted_driver_name, accepted_truck_unit, data_json
+    )
+    VALUES (
+      $1, $2, $3, $4,
+      $5, $6, $7, $8,
+      $9, $10, $11,
+      $12, $13, $14,
+      $15, $16, $17,
+      $18, $19, $20::jsonb
+    )
+    ON CONFLICT (load_code) DO UPDATE SET
+      posted_by_email = EXCLUDED.posted_by_email,
+      posted_by_role = EXCLUDED.posted_by_role,
+      status = EXCLUDED.status,
+      origin = EXCLUDED.origin,
+      destination = EXCLUDED.destination,
+      cargo_item = EXCLUDED.cargo_item,
+      company_name = EXCLUDED.company_name,
+      equipment_type = EXCLUDED.equipment_type,
+      load_mode = EXCLUDED.load_mode,
+      pickup_date_iso = EXCLUDED.pickup_date_iso,
+      weight_lbs = EXCLUDED.weight_lbs,
+      miles = EXCLUDED.miles,
+      total_rate_amount = EXCLUDED.total_rate_amount,
+      accepted_by_email = EXCLUDED.accepted_by_email,
+      accepted_driver_company = EXCLUDED.accepted_driver_company,
+      accepted_driver_phone = EXCLUDED.accepted_driver_phone,
+      accepted_driver_name = EXCLUDED.accepted_driver_name,
+      accepted_truck_unit = EXCLUDED.accepted_truck_unit,
+      data_json = EXCLUDED.data_json`,
+    [
+      String(loadObj.loadCode || '').trim(),
+      String(loadObj.postedByEmail || '').trim().toLowerCase(),
+      String(loadObj.postedByRole || 'SHIPPER').trim().toUpperCase(),
+      String(loadObj.status || 'NEW').trim().toUpperCase(),
+      String(loadObj.origin || '').trim(),
+      String(loadObj.destination || '').trim(),
+      String(loadObj.cargoItem || loadObj.cargoType || '').trim(),
+      String(loadObj.companyName || '').trim(),
+      String(loadObj.equipmentType || '').trim(),
+      String(loadObj.loadMode || 'Full Load').trim(),
+      String(loadObj.pickupDateIso || loadObj.pickupDate || '').trim(),
+      Number(loadObj.weightLbs || 0),
+      Number(loadObj.miles || 0),
+      Number(loadObj.totalRateAmount || loadObj.freightRateAmount || 0),
+      String(loadObj.acceptedByEmail || '').trim().toLowerCase(),
+      String(loadObj.acceptedDriverCompany || '').trim(),
+      String(loadObj.acceptedDriverPhone || '').trim(),
+      String(loadObj.acceptedDriverName || '').trim(),
+      String(loadObj.acceptedTruckUnit || '').trim(),
+      JSON.stringify(loadObj),
+    ]
   );
+}
+
+async function searchLoadsPg(filters = {}) {
+  const {
+    role = '',
+    email = '',
+    accountCompany = '',
+    accountPhone = '',
+    ownedUnits = new Set(),
+    ownedDrivers = new Set(),
+    q = '',
+    origin = '',
+    destination = '',
+    status = '',
+    equipmentType = '',
+    minRate = '',
+    maxRate = '',
+    pickupDate = '',
+    sortBy = 'newest',
+  } = filters;
+
+  const where = [];
+  const params = [];
+  const addParam = (val) => {
+    params.push(val);
+    return `$${params.length}`;
+  };
+
+  const normRole = String(role || '').trim().toUpperCase();
+  const normEmail = String(email || '').trim().toLowerCase();
+
+  if (normRole === 'SHIPPER' || normRole === 'BROKER') {
+    where.push(`LOWER(posted_by_email) = ${addParam(normEmail)} AND posted_by_role = ${addParam(normRole)}`);
+  } else if (normRole === 'DRIVER') {
+    const conds = [
+      `status = 'NEW'`,
+      `LOWER(accepted_by_email) = ${addParam(normEmail)}`,
+    ];
+    if (accountCompany) {
+      conds.push(`LOWER(accepted_driver_company) = ${addParam(String(accountCompany).trim().toLowerCase())}`);
+    }
+    if (accountPhone) {
+      conds.push(`accepted_driver_phone = ${addParam(String(accountPhone).trim())}`);
+    }
+    where.push(`(${conds.join(' OR ')})`);
+  } else if (normRole === 'TRUCK_OWNER') {
+    const conds = [`status = 'NEW'`];
+    if (ownedUnits.size > 0) {
+      conds.push(`LOWER(accepted_truck_unit) = ANY(${addParam([...ownedUnits])})`);
+    }
+    if (ownedDrivers.size > 0) {
+      conds.push(`LOWER(accepted_driver_name) = ANY(${addParam([...ownedDrivers])})`);
+    }
+    if (accountCompany) {
+      conds.push(`LOWER(accepted_driver_company) = ${addParam(String(accountCompany).trim().toLowerCase())}`);
+    }
+    where.push(`(${conds.join(' OR ')})`);
+  }
+
+  if (String(status || '').trim() && String(status).toUpperCase() !== 'ALL') {
+    where.push(`status = ${addParam(String(status).trim().toUpperCase())}`);
+  }
+
+  if (String(equipmentType || '').trim() && equipmentType !== 'ALL') {
+    where.push(`equipment_type = ${addParam(String(equipmentType).trim())}`);
+  }
+
+  if (String(origin || '').trim()) {
+    where.push(`origin ILIKE ${addParam(`%${String(origin).trim()}%`)}`);
+  }
+
+  if (String(destination || '').trim()) {
+    where.push(`destination ILIKE ${addParam(`%${String(destination).trim()}%`)}`);
+  }
+
+  if (String(pickupDate || '').trim()) {
+    where.push(`pickup_date_iso = ${addParam(String(pickupDate).trim())}`);
+  }
+
+  if (minRate !== '' && minRate !== null && !Number.isNaN(Number(minRate))) {
+    where.push(`total_rate_amount >= ${addParam(Number(minRate))}`);
+  }
+
+  if (maxRate !== '' && maxRate !== null && !Number.isNaN(Number(maxRate))) {
+    where.push(`total_rate_amount <= ${addParam(Number(maxRate))}`);
+  }
+
+  if (String(q || '').trim()) {
+    const likeTerm = `%${String(q).trim()}%`;
+    const p1 = addParam(likeTerm);
+    const p2 = addParam(likeTerm);
+    const p3 = addParam(likeTerm);
+    const p4 = addParam(likeTerm);
+    const p5 = addParam(likeTerm);
+    where.push(`(
+      load_code ILIKE ${p1} OR
+      origin ILIKE ${p2} OR
+      destination ILIKE ${p3} OR
+      cargo_item ILIKE ${p4} OR
+      company_name ILIKE ${p5}
+    )`);
+  }
+
+  const orderMap = {
+    newest: 'seq_id DESC',
+    rate_desc: 'total_rate_amount DESC, seq_id DESC',
+    rate_asc: 'total_rate_amount ASC, seq_id DESC',
+    miles_desc: 'miles DESC, seq_id DESC',
+    miles_asc: 'miles ASC, seq_id DESC',
+  };
+  const orderBy = orderMap[sortBy] || 'seq_id DESC';
+
+  const sql = `
+    SELECT data_json
+    FROM loads
+    ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+    ORDER BY ${orderBy}
+    LIMIT 200
+  `;
+
+  const res = await pool.query(sql, params);
+  return res.rows.map((r) => r.data_json);
 }
 
 async function insertTruckPg(truckObj) {
@@ -867,6 +1066,66 @@ app.post('/api/stripe/demo-card', async (req, res) => {
   }
 });
 
+app.get('/api/loads/search', async (req, res) => {
+  try {
+    const {
+      role = '',
+      email = '',
+      q = '',
+      origin = '',
+      destination = '',
+      status = '',
+      equipmentType = '',
+      minRate = '',
+      maxRate = '',
+      pickupDate = '',
+      sortBy = 'newest',
+    } = req.query || {};
+
+    let account = null;
+    let ownedUnits = new Set();
+    let ownedDrivers = new Set();
+
+    const normRole = String(role || '').trim().toUpperCase();
+    const normEmail = String(email || '').trim().toLowerCase();
+
+    if (normRole && normEmail && isValidEmail(normEmail)) {
+      account = await findUserPg(normEmail, normRole);
+      if (normRole === 'TRUCK_OWNER') {
+        const ownerTrucks = await getTrucksByOwnerPg(normEmail);
+        ownedUnits = new Set(ownerTrucks.map((t) => String(t.truckUnit || '').trim().toLowerCase()));
+        ownedDrivers = new Set(ownerTrucks.map((t) => String(t.driverName || '').trim().toLowerCase()));
+      }
+    }
+
+    const results = await searchLoadsPg({
+      role: normRole,
+      email: normEmail,
+      accountCompany: account?.companyName || '',
+      accountPhone: account?.phone || '',
+      ownedUnits,
+      ownedDrivers,
+      q,
+      origin,
+      destination,
+      status,
+      equipmentType,
+      minRate,
+      maxRate,
+      pickupDate,
+      sortBy,
+    });
+
+    return res.json({
+      count: results.length,
+      loads: results,
+    });
+  } catch (err) {
+    console.error('Search loads error:', err);
+    return res.status(500).json({ error: 'Database error searching loads.' });
+  }
+});
+
 app.get('/api/overview', async (req, res) => {
   try {
     const role = String(req.query.role || 'SHIPPER').trim().toUpperCase();
@@ -893,45 +1152,30 @@ app.get('/api/overview', async (req, res) => {
       });
     }
 
-    const allLoads = await getAllLoadsPg();
     const ownerTrucks = role === 'TRUCK_OWNER' ? await getTrucksByOwnerPg(email) : [];
+    const ownedUnits = new Set(
+      ownerTrucks.map((t) => String(t.truckUnit || '').trim().toLowerCase())
+    );
+    const ownedDrivers = new Set(
+      ownerTrucks.map((t) => String(t.driverName || '').trim().toLowerCase())
+    );
 
-    const scopedLoads = allLoads.filter((l) => {
-      if (role === 'SHIPPER' || role === 'BROKER') {
-        return (
-          String(l.postedByEmail || '').toLowerCase() === email &&
-          l.postedByRole === role
-        );
-      }
-      if (role === 'DRIVER') {
-        return (
-          l.status === 'NEW' ||
-          String(l.acceptedByEmail || '').toLowerCase() === email ||
-          (account.companyName &&
-            String(l.acceptedDriverCompany || '').toLowerCase() ===
-              account.companyName.toLowerCase()) ||
-          (account.phone &&
-            String(l.acceptedDriverPhone || '').trim() ===
-              String(account.phone).trim())
-        );
-      }
-      if (role === 'TRUCK_OWNER') {
-        const ownedUnits = new Set(
-          ownerTrucks.map((t) => String(t.truckUnit || '').trim().toLowerCase())
-        );
-        const ownedDrivers = new Set(
-          ownerTrucks.map((t) => String(t.driverName || '').trim().toLowerCase())
-        );
-        return (
-          l.status === 'NEW' ||
-          ownedUnits.has(String(l.acceptedTruckUnit || '').trim().toLowerCase()) ||
-          ownedDrivers.has(String(l.acceptedDriverName || '').trim().toLowerCase()) ||
-          (account.companyName &&
-            String(l.acceptedDriverCompany || '').toLowerCase() ===
-              account.companyName.toLowerCase())
-        );
-      }
-      return false;
+    const scopedLoads = await searchLoadsPg({
+      role,
+      email,
+      accountCompany: account.companyName || '',
+      accountPhone: account.phone || '',
+      ownedUnits,
+      ownedDrivers,
+      q: req.query.q || '',
+      origin: req.query.origin || '',
+      destination: req.query.destination || '',
+      status: req.query.status || '',
+      equipmentType: req.query.equipmentType || '',
+      minRate: req.query.minRate || '',
+      maxRate: req.query.maxRate || '',
+      pickupDate: req.query.pickupDate || '',
+      sortBy: req.query.sortBy || 'newest',
     });
 
     const scopedNotifs = await getNotificationsByOwnerPg(email);
