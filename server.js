@@ -4,6 +4,9 @@ const path = require('path');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || '';
+const HERE_API_KEY = process.env.HERE_API_KEY || '';
+const TOLLGURU_API_KEY = process.env.TOLLGURU_API_KEY || '';
+const OPENWEATHER_API_KEY = process.env.OPENWEATHER_API_KEY || process.env.WEATHER_API_KEY || '';
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
@@ -29,6 +32,11 @@ const loads = [
     loadMode: 'Full Load',
     miles: 781,
     kilometers: 1257,
+    tollsUsd: 24.0,
+    weatherCondition: 'Clear / Normal',
+    seasonCondition: 'Q4 Holiday Peak',
+    backhaulCondition: 'Strong Outbound Hub',
+    corridorCondition: 'Standard Interstate',
     dieselPricePerGal: 3.9,
     perMileRate: 2.65,
     freightRateAmount: 2069.65,
@@ -80,6 +88,9 @@ const highOutboundOrigins = [
   'chicago', 'il', 'dallas', 'tx', 'houston', 'tx', 'los angeles', 'ca',
   'atlanta', 'ga', 'newark', 'nj', 'columbus', 'oh',
 ];
+
+const mountainStatesOrCities = ['denver', 'co', 'colorado', 'billings', 'mt', 'montana', 'cheyenne', 'wy', 'wyoming', 'salt lake', 'ut'];
+const northeastStatesOrCities = ['new york', 'nyc', 'ny', 'newark', 'jersey city', 'nj', 'boston', 'ma', 'hartford', 'ct', 'philadelphia', 'pa'];
 
 const stateCoords = {
   al: [32.806671, -86.79113],
@@ -222,6 +233,13 @@ function estimateMiles(origin, destination) {
   return Math.max(120, Math.min(2800, baseHash));
 }
 
+function estimateTollsUsd(origin, destination, miles) {
+  const s = `${origin || ''} ${destination || ''}`.toLowerCase();
+  const tollCorridor = ['ny', 'new york', 'nj', 'new jersey', 'pa', 'pennsylvania', 'il', 'chicago', 'oh', 'fl', 'florida', 'ma'];
+  const ratePerMile = tollCorridor.some((k) => s.includes(k)) ? 0.11 : 0.025;
+  return Number((Number(miles || 0) * ratePerMile).toFixed(2));
+}
+
 async function getGoogleDistanceMiles(origin, destination) {
   const lowerO = String(origin || '').trim().toLowerCase();
   const lowerD = String(destination || '').trim().toLowerCase();
@@ -247,7 +265,62 @@ async function getGoogleDistanceMiles(origin, destination) {
   return null;
 }
 
-function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 ft Dry Van', loadMode = 'Full Load', dieselPrice = 3.9, exactMiles = null) {
+async function getLiveWeatherForDestination(destination) {
+  if (!OPENWEATHER_API_KEY) {
+    return { code: 'clear', label: 'Clear / Normal' };
+  }
+  try {
+    const q = encodeURIComponent(String(destination || '').includes(',') ? destination : `${destination},US`);
+    const url = `https://api.openweathermap.org/data/2.5/weather?q=${q}&appid=${encodeURIComponent(OPENWEATHER_API_KEY)}&units=imperial`;
+    const resp = await fetch(url);
+    if (!resp.ok) return { code: 'clear', label: 'Clear / Normal' };
+    const data = await resp.json();
+    const main = String(data?.weather?.[0]?.main || '').toLowerCase();
+    const desc = String(data?.weather?.[0]?.description || '').toLowerCase();
+    const tempF = data?.main?.temp;
+
+    if (main.includes('snow') || desc.includes('blizzard') || desc.includes('ice')) {
+      const severe = desc.includes('heavy') || desc.includes('blizzard') || main.includes('ice');
+      return {
+        code: severe ? 'blizzard' : 'snow',
+        label: `${severe ? 'Severe Blizzard' : 'Snow / Ice'} (${desc}, ${Math.round(tempF)}°F)`,
+      };
+    }
+    if (main.includes('rain') || main.includes('drizzle') || main.includes('thunderstorm')) {
+      return {
+        code: 'rain',
+        label: `Rain / Wet Roads (${desc}, ${Math.round(tempF)}°F)`,
+      };
+    }
+    return {
+      code: 'clear',
+      label: `Clear (${desc || 'Normal'}, ${Math.round(tempF)}°F)`,
+    };
+  } catch (_) {
+    return { code: 'clear', label: 'Clear / Normal' };
+  }
+}
+
+function getSeasonMultiplierFromDate(pickupDate) {
+  const dt = pickupDate ? new Date(`${pickupDate}T12:00:00`) : new Date();
+  const month = Number.isNaN(dt.getMonth()) ? new Date().getMonth() + 1 : dt.getMonth() + 1;
+  if (month === 11 || month === 12) return { mult: 1.16, label: 'Q4 Holiday Peak' };
+  if (month >= 5 && month <= 7) return { mult: 1.10, label: 'Summer / Produce Peak' };
+  if (month === 1 || month === 2) return { mult: 0.94, label: 'Q1 Slow Season' };
+  return { mult: 1.02, label: 'Standard Season' };
+}
+
+function computeQuote(
+  origin,
+  destination,
+  role,
+  weightLbs,
+  equipmentType = '53 ft Dry Van',
+  loadMode = 'Full Load',
+  dieselPrice = 3.9,
+  exactMiles = null,
+  options = {}
+) {
   const cleanO = String(origin || '').trim();
   const cleanD = String(destination || '').trim();
   const lowerO = cleanO.toLowerCase();
@@ -270,16 +343,52 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
   const mpg = mpgByEquip[equipmentType] || 6.5;
   const fuelCostPerMile = Number(dieselPrice || 3.9) / mpg;
 
+  const backhaulState = String(options.backhaulState || 'auto').toLowerCase();
   let returnLoadMultiplier = 1.0;
-  let laneReason = 'Standard return-load availability';
-  if (lowReturnDestinations.some((k) => lowerD.includes(k))) {
-    returnLoadMultiplier += 0.18;
-    laneReason = 'Low return-load area (extra return/deadhead rate added)';
+  let backhaulLabel = 'Balanced Return Load';
+  if (backhaulState === 'low') {
+    returnLoadMultiplier += 0.22;
+    backhaulLabel = 'Low Return Load / Deadhead Risk';
+  } else if (backhaulState === 'high') {
+    returnLoadMultiplier -= 0.05;
+    backhaulLabel = 'Strong Return Hub';
+  } else if (backhaulState === 'balanced') {
+    backhaulLabel = 'Balanced Return Load';
+  } else {
+    if (lowReturnDestinations.some((k) => lowerD.includes(k))) {
+      returnLoadMultiplier += 0.18;
+      backhaulLabel = 'Low Return Load Area';
+    } else if (highOutboundOrigins.some((k) => lowerO.includes(k))) {
+      returnLoadMultiplier -= 0.04;
+      backhaulLabel = 'High Outbound Volume Lane';
+    }
   }
-  if (highOutboundOrigins.some((k) => lowerO.includes(k)) && !lowReturnDestinations.some((k) => lowerD.includes(k))) {
-    returnLoadMultiplier -= 0.04;
-    laneReason = 'High outbound volume lane';
+
+  const corridorType = String(options.corridorType || 'auto').toLowerCase();
+  let corridorMult = 1.0;
+  let corridorLabel = 'Low-Bridge Safe Truck Route';
+  const combinedRoute = `${lowerO} ${lowerD}`;
+  if (corridorType === 'mountain' || (corridorType === 'auto' && mountainStatesOrCities.some((k) => combinedRoute.includes(k)))) {
+    corridorMult = 1.12;
+    corridorLabel = 'Mountain / Snow-Chain Truck Corridor';
+  } else if (corridorType === 'northeast' || (corridorType === 'auto' && northeastStatesOrCities.some((k) => combinedRoute.includes(k)))) {
+    corridorMult = 1.14;
+    corridorLabel = 'Northeast / Metro Low-Bridge Safe Route';
   }
+
+  const weatherCode = String(options.weatherCode || 'clear').toLowerCase();
+  const weatherMult =
+    weatherCode === 'blizzard' ? 1.42 :
+    weatherCode === 'snow' ? 1.26 :
+    weatherCode === 'rain' ? 1.05 :
+    1.0;
+  const weatherLabel =
+    weatherCode === 'blizzard' ? 'Severe Blizzard / Storm' :
+    weatherCode === 'snow' ? 'Snow / Winter Ice' :
+    weatherCode === 'rain' ? 'Rain / Wet Roads' :
+    'Clear / Normal';
+
+  const seasonInfo = getSeasonMultiplierFromDate(options.pickupDate);
 
   const weightNum = Number(weightLbs || 32000);
   const isBoxTruck = String(equipmentType || '').includes('Box Truck');
@@ -294,15 +403,29 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
     0.96;
 
   const modeMultiplier =
-    loadMode === 'Expedited' ? 1.2 :
+    loadMode === 'Expedited' ? 1.25 :
     loadMode === 'Return' ? 1.08 :
     1.0;
 
+  const tollsUsd =
+    options.tollsUsd !== undefined && options.tollsUsd !== null && options.tollsUsd !== ''
+      ? Math.max(0, Number(options.tollsUsd))
+      : estimateTollsUsd(cleanO, cleanD, miles);
+
   const perMileRate = Number(
-    ((eqCfg.basePerMile + fuelCostPerMile * 0.45) * eqCfg.backhaulBoost * returnLoadMultiplier * weightMultiplier * modeMultiplier).toFixed(2)
+    (
+      (eqCfg.basePerMile + fuelCostPerMile * 0.45) *
+      eqCfg.backhaulBoost *
+      returnLoadMultiplier *
+      corridorMult *
+      weatherMult *
+      seasonInfo.mult *
+      weightMultiplier *
+      modeMultiplier
+    ).toFixed(2)
   );
 
-  const rawFreight = miles * perMileRate;
+  const rawFreight = miles * perMileRate + tollsUsd;
   let minFreight = miles <= 120 ? 450 : 650;
   if (isBoxTruck) {
     minFreight = weightNum <= 10000 ? 275 : 350;
@@ -325,6 +448,7 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
     destination: cleanD,
     miles,
     kilometers,
+    tollsUsd,
     equipmentType: eqCfg.label,
     loadMode,
     dieselPrice: Number(dieselPrice || 3.9),
@@ -336,9 +460,72 @@ function computeQuote(origin, destination, role, weightLbs, equipmentType = '53 
     totalRateAmount,
     carrierNetPayout,
     isOverweightForDryVan,
-    laneReason: `${laneReason}${overloadNote}`,
+    weatherLabel,
+    seasonLabel: seasonInfo.label,
+    backhaulLabel,
+    corridorLabel,
+    laneReason: `${seasonInfo.label} • ${backhaulLabel} • ${weatherLabel} • ${corridorLabel} • Tolls $${tollsUsd.toFixed(2)}${overloadNote}`,
   };
 }
+
+app.post('/api/truck-route', async (req, res) => {
+  const { origin = '', destination = '', truckType = '53 ft Dry Van', axles = 5, weightLbs = 40000 } = req.body || {};
+  if (!String(origin).trim() || !String(destination).trim()) {
+    return res.status(400).json({ error: 'Origin and destination are required.' });
+  }
+
+  const weather = await getLiveWeatherForDestination(destination);
+  let miles = null;
+  let tollsUsd = null;
+
+  if (HERE_API_KEY) {
+    try {
+      const gO = await fetch(`https://geocode.search.hereapi.com/v1/geocode?q=${encodeURIComponent(origin + ', USA')}&apiKey=${encodeURIComponent(HERE_API_KEY)}`).then((r) => r.json());
+      const gD = await fetch(`https://geocode.search.hereapi.com/v1/geocode?q=${encodeURIComponent(destination + ', USA')}&apiKey=${encodeURIComponent(HERE_API_KEY)}`).then((r) => r.json());
+      const p1 = gO?.items?.[0]?.position;
+      const p2 = gD?.items?.[0]?.position;
+      if (p1 && p2) {
+        const grossKg = Math.round(Number(weightLbs || 40000) * 0.453592);
+        const rUrl = `https://router.hereapi.com/v8/routes?transportMode=truck&origin=${p1.lat},${p1.lng}&destination=${p2.lat},${p2.lng}&truck[height]=411&truck[width]=260&truck[length]=2200&truck[grossWeight]=${grossKg}&return=summary,polyline,tolls&apiKey=${encodeURIComponent(HERE_API_KEY)}`;
+        const rData = await fetch(rUrl).then((r) => r.json());
+        const sec = rData?.routes?.[0]?.sections?.[0];
+        if (sec?.summary?.length) {
+          miles = Number((sec.summary.length / 1609.344).toFixed(1));
+        }
+        if (TOLLGURU_API_KEY && sec?.polyline) {
+          const tData = await fetch('https://apis.tollguru.com/toll/v2/polyline', {
+            method: 'POST',
+            headers: { 'x-api-key': TOLLGURU_API_KEY, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              source: 'here',
+              polyline: sec.polyline,
+              vehicleType: Number(axles) >= 5 ? '5AxlesTruck' : '2AxlesTruck',
+            }),
+          }).then((r) => r.json());
+          const tCost = tData?.route?.costs?.tag ?? tData?.route?.costs?.cash;
+          if (typeof tCost === 'number') tollsUsd = Number(tCost.toFixed(2));
+        }
+      }
+    } catch (_) {
+      // Fallback below
+    }
+  }
+
+  if (miles === null) {
+    const gMiles = await getGoogleDistanceMiles(origin, destination);
+    miles = gMiles || estimateMiles(origin, destination);
+  }
+  if (tollsUsd === null) {
+    tollsUsd = estimateTollsUsd(origin, destination, miles);
+  }
+
+  return res.json({
+    miles,
+    tollsUsd,
+    weather,
+    truckType,
+  });
+});
 
 app.post('/api/auth/account', (req, res) => {
   const {
@@ -631,13 +818,26 @@ app.post('/api/auto-rate', async (req, res) => {
     equipmentType = '53 ft Dry Van',
     loadMode = 'Full Load',
     dieselPrice = 3.9,
+    miles: inputMiles = null,
+    tollsUsd = null,
+    weatherCode = 'clear',
+    backhaulState = 'auto',
+    corridorType = 'auto',
+    pickupDate = '',
   } = req.body || {};
   if (!origin || !destination) {
     return res.status(400).json({ error: 'Origin and destination are required.' });
   }
-  const apiMiles = await getGoogleDistanceMiles(origin, destination);
+  const explicitMiles = Number(inputMiles) > 0 ? Number(inputMiles) : null;
+  const apiMiles = explicitMiles || (await getGoogleDistanceMiles(origin, destination));
   return res.json({
-    quote: computeQuote(origin, destination, role, weightLbs, equipmentType, loadMode, dieselPrice, apiMiles),
+    quote: computeQuote(origin, destination, role, weightLbs, equipmentType, loadMode, dieselPrice, apiMiles, {
+      tollsUsd,
+      weatherCode,
+      backhaulState,
+      corridorType,
+      pickupDate,
+    }),
   });
 });
 
@@ -655,6 +855,12 @@ app.post('/api/loads', async (req, res) => {
     weightLbs = 32000,
     equipmentType = '53 ft Dry Van',
     loadMode = 'Full Load',
+    miles: inputMiles = null,
+    tollsUsd = null,
+    dieselPrice = 3.9,
+    weatherCode = 'clear',
+    backhaulState = 'auto',
+    corridorType = 'auto',
     agreed = false,
   } = req.body || {};
 
@@ -668,8 +874,15 @@ app.post('/api/loads', async (req, res) => {
     return res.status(400).json({ error: 'Valid email, origin, and destination are required.' });
   }
 
-  const apiMiles = await getGoogleDistanceMiles(origin, destination);
-  const q = computeQuote(origin, destination, normRole, weightLbs, equipmentType, loadMode, 3.9, apiMiles);
+  const explicitMiles = Number(inputMiles) > 0 ? Number(inputMiles) : null;
+  const apiMiles = explicitMiles || (await getGoogleDistanceMiles(origin, destination));
+  const q = computeQuote(origin, destination, normRole, weightLbs, equipmentType, loadMode, dieselPrice, apiMiles, {
+    tollsUsd,
+    weatherCode,
+    backhaulState,
+    corridorType,
+    pickupDate,
+  });
   const codeNum = Math.floor(100000 + Math.random() * 900000);
   const loadCode = `ZV-${codeNum}`;
 
@@ -696,6 +909,11 @@ app.post('/api/loads', async (req, res) => {
     loadMode: String(loadMode || 'Full Load').trim(),
     miles: q.miles,
     kilometers: q.kilometers,
+    tollsUsd: q.tollsUsd,
+    weatherCondition: q.weatherLabel,
+    seasonCondition: q.seasonLabel,
+    backhaulCondition: q.backhaulLabel,
+    corridorCondition: q.corridorLabel,
     dieselPricePerGal: q.dieselPrice,
     perMileRate: q.perMileRate,
     freightRateAmount: q.freightRateAmount,
