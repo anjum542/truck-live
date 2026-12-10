@@ -1,6 +1,7 @@
+require('dotenv').config();
 const express = require('express');
 const path = require('path');
-const fs = require('fs');
+const { Pool } = require('pg');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -8,108 +9,190 @@ const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || '';
 const HERE_API_KEY = process.env.HERE_API_KEY || '';
 const TOLLGURU_API_KEY = process.env.TOLLGURU_API_KEY || '';
 const OPENWEATHER_API_KEY = process.env.OPENWEATHER_API_KEY || process.env.WEATHER_API_KEY || '';
-const DB_FILE_PATH = path.join(__dirname, 'zorviko-db.json');
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl:
+    process.env.PGSSL === 'true' ||
+    (process.env.NODE_ENV === 'production' && !String(process.env.DATABASE_URL || '').includes('localhost'))
+      ? { rejectUnauthorized: false }
+      : false,
+});
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-const defaultInitialLoads = [
-  {
-    loadCode: 'ZV-784562',
-    companyName: 'Apex Cold Chain',
-    postedByEmail: 'shipper@apexcold.com',
-    postedByRole: 'SHIPPER',
-    cargoItem: 'Meat',
-    cargoType: 'Meat',
-    origin: '450 Market St, Dallas, TX 75202',
-    destination: '120 Peachtree St, Atlanta, GA 30303',
-    pickupDate: '2026-12-07',
-    pickupDateIso: '2026-12-07',
-    pickupDateFormatted: '12/07/2026',
-    pickupTime: '08:00',
-    weightLbs: 38500,
-    equipmentType: '53 ft Refrigerated (Reefer)',
-    loadMode: 'Full Load',
-    miles: 781,
-    kilometers: 1257,
-    tollsUsd: 24.0,
-    weatherCondition: 'Clear / Normal',
-    seasonCondition: 'Q4 Holiday Peak',
-    backhaulCondition: 'Strong Outbound Hub',
-    corridorCondition: 'Standard Interstate',
-    dieselPricePerGal: 3.9,
-    perMileRate: 2.65,
-    freightRateAmount: 2069.65,
-    commissionPercent: 7,
-    commissionAmount: 144.88,
-    commissionRecipient: 'ZORVIKO_PLATFORM',
-    totalRateAmount: 2214.53,
-    carrierNetPayout: 2069.65,
-    laneReason: 'Balanced southern corridor • Reefer cooling factor applied',
-    status: 'NEW',
-    acceptedByEmail: '',
-    acceptedDriverCompany: '',
-    acceptedByCompany: '',
-    acceptedDriverName: '',
-    acceptedDriverPhone: '',
-    acceptedTruckUnit: '',
-    trackingCity: '450 Market St, Dallas, TX 75202',
-    driverRestMode: false,
-  },
-];
+const defaultInitialLoad = {
+  loadCode: 'ZV-784562',
+  companyName: 'Apex Cold Chain',
+  postedByEmail: 'shipper@apexcold.com',
+  postedByRole: 'SHIPPER',
+  cargoItem: 'Meat',
+  cargoType: 'Meat',
+  origin: '450 Market St, Dallas, TX 75202',
+  destination: '120 Peachtree St, Atlanta, GA 30303',
+  pickupDate: '2026-12-07',
+  pickupDateIso: '2026-12-07',
+  pickupDateFormatted: '12/07/2026',
+  pickupTime: '08:00',
+  weightLbs: 38500,
+  equipmentType: '53 ft Refrigerated (Reefer)',
+  loadMode: 'Full Load',
+  miles: 781,
+  kilometers: 1257,
+  tollsUsd: 24.0,
+  weatherCondition: 'Clear / Normal',
+  seasonCondition: 'Q4 Holiday Peak',
+  backhaulCondition: 'Strong Outbound Hub',
+  corridorCondition: 'Standard Interstate',
+  dieselPricePerGal: 3.9,
+  perMileRate: 2.65,
+  freightRateAmount: 2069.65,
+  commissionPercent: 7,
+  commissionAmount: 144.88,
+  commissionRecipient: 'ZORVIKO_PLATFORM',
+  totalRateAmount: 2214.53,
+  carrierNetPayout: 2069.65,
+  laneReason: 'Balanced southern corridor • Reefer cooling factor applied',
+  status: 'NEW',
+  acceptedByEmail: '',
+  acceptedDriverCompany: '',
+  acceptedByCompany: '',
+  acceptedDriverName: '',
+  acceptedDriverPhone: '',
+  acceptedTruckUnit: '',
+  trackingCity: '450 Market St, Dallas, TX 75202',
+  driverRestMode: false,
+};
 
-const users = [];
-const paymentMethods = {};
-const loads = [];
-const trucks = [];
-const notifications = [];
+async function initPostgres() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      role TEXT NOT NULL,
+      data_json JSONB NOT NULL,
+      UNIQUE(email, role)
+    );
 
-function loadDatabaseFromFile() {
-  try {
-    if (!fs.existsSync(DB_FILE_PATH)) {
-      loads.push(...defaultInitialLoads);
-      saveDatabaseToFile();
-      return;
-    }
-    const raw = fs.readFileSync(DB_FILE_PATH, 'utf8');
-    const parsed = JSON.parse(raw || '{}');
+    CREATE TABLE IF NOT EXISTS loads (
+      load_code TEXT PRIMARY KEY,
+      seq_id BIGSERIAL,
+      data_json JSONB NOT NULL
+    );
 
-    if (Array.isArray(parsed.users)) users.push(...parsed.users);
-    if (parsed.paymentMethods && typeof parsed.paymentMethods === 'object') {
-      Object.assign(paymentMethods, parsed.paymentMethods);
-    }
-    if (Array.isArray(parsed.loads) && parsed.loads.length > 0) {
-      loads.push(...parsed.loads);
-    } else {
-      loads.push(...defaultInitialLoads);
-    }
-    if (Array.isArray(parsed.trucks)) trucks.push(...parsed.trucks);
-    if (Array.isArray(parsed.notifications)) notifications.push(...parsed.notifications);
-  } catch (err) {
-    console.error('Database read error, using default loads:', err.message);
-    if (loads.length === 0) {
-      loads.push(...defaultInitialLoads);
-    }
+    CREATE TABLE IF NOT EXISTS trucks (
+      id SERIAL PRIMARY KEY,
+      data_json JSONB NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id SERIAL PRIMARY KEY,
+      owner_email TEXT NOT NULL,
+      data_json JSONB NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS payment_methods (
+      account_key TEXT PRIMARY KEY,
+      data_json JSONB NOT NULL
+    );
+  `);
+
+  const countRes = await pool.query('SELECT COUNT(*)::int AS cnt FROM loads');
+  if ((countRes.rows[0]?.cnt || 0) === 0) {
+    await upsertLoadPg(defaultInitialLoad);
   }
 }
 
-function saveDatabaseToFile() {
-  try {
-    const payload = {
-      users,
-      paymentMethods,
-      loads,
-      trucks,
-      notifications,
-      updatedAt: new Date().toISOString(),
-    };
-    fs.writeFileSync(DB_FILE_PATH, JSON.stringify(payload, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Database write error:', err.message);
-  }
+async function findUserPg(email, role) {
+  const res = await pool.query(
+    'SELECT data_json FROM users WHERE LOWER(email) = LOWER($1) AND UPPER(role) = UPPER($2) LIMIT 1',
+    [String(email || '').trim(), String(role || '').trim()]
+  );
+  return res.rows[0]?.data_json || null;
 }
 
-loadDatabaseFromFile();
+async function upsertUserPg(userObj) {
+  await pool.query(
+    `INSERT INTO users (email, role, data_json)
+     VALUES ($1, $2, $3::jsonb)
+     ON CONFLICT (email, role) DO UPDATE SET data_json = EXCLUDED.data_json`,
+    [String(userObj.email).trim().toLowerCase(), String(userObj.role).trim().toUpperCase(), JSON.stringify(userObj)]
+  );
+}
+
+async function getAllLoadsPg() {
+  const res = await pool.query('SELECT data_json FROM loads ORDER BY seq_id DESC');
+  return res.rows.map((r) => r.data_json);
+}
+
+async function findLoadByCodePg(code) {
+  const res = await pool.query(
+    'SELECT data_json FROM loads WHERE UPPER(load_code) = UPPER($1) LIMIT 1',
+    [String(code || '').trim()]
+  );
+  return res.rows[0]?.data_json || null;
+}
+
+async function upsertLoadPg(loadObj) {
+  await pool.query(
+    `INSERT INTO loads (load_code, data_json)
+     VALUES ($1, $2::jsonb)
+     ON CONFLICT (load_code) DO UPDATE SET data_json = EXCLUDED.data_json`,
+    [String(loadObj.loadCode).trim(), JSON.stringify(loadObj)]
+  );
+}
+
+async function insertTruckPg(truckObj) {
+  await pool.query(
+    'INSERT INTO trucks (data_json) VALUES ($1::jsonb)',
+    [JSON.stringify(truckObj)]
+  );
+}
+
+async function getTrucksByOwnerPg(ownerEmail) {
+  const res = await pool.query(
+    `SELECT data_json FROM trucks
+     WHERE LOWER(COALESCE(data_json->>'ownerEmail', '')) = LOWER($1)
+     ORDER BY id DESC`,
+    [String(ownerEmail || '').trim()]
+  );
+  return res.rows.map((r) => r.data_json);
+}
+
+async function insertNotificationPg(notifObj) {
+  await pool.query(
+    'INSERT INTO notifications (owner_email, data_json) VALUES ($1, $2::jsonb)',
+    [String(notifObj.ownerEmail || '').trim().toLowerCase(), JSON.stringify(notifObj)]
+  );
+}
+
+async function getNotificationsByOwnerPg(ownerEmail) {
+  const res = await pool.query(
+    `SELECT data_json FROM notifications
+     WHERE LOWER(owner_email) = LOWER($1)
+     ORDER BY id DESC LIMIT 25`,
+    [String(ownerEmail || '').trim()]
+  );
+  return res.rows.map((r) => r.data_json);
+}
+
+async function upsertPaymentMethodPg(accountKey, cardObj) {
+  await pool.query(
+    `INSERT INTO payment_methods (account_key, data_json)
+     VALUES ($1, $2::jsonb)
+     ON CONFLICT (account_key) DO UPDATE SET data_json = EXCLUDED.data_json`,
+    [accountKey, JSON.stringify(cardObj)]
+  );
+}
+
+async function getPaymentMethodPg(accountKey) {
+  const res = await pool.query(
+    'SELECT data_json FROM payment_methods WHERE account_key = $1 LIMIT 1',
+    [accountKey]
+  );
+  return res.rows[0]?.data_json || null;
+}
 
 const truckSizes = [
   'Box Truck (26 ft)',
@@ -577,289 +660,295 @@ app.post('/api/truck-route', async (req, res) => {
   });
 });
 
-app.post('/api/auth/account', (req, res) => {
-  const {
-    mode = 'LOGIN',
-    name = '',
-    companyName = '',
-    phone = '',
-    currentCity = '',
-    preferredRoute = '',
-    email = '',
-    password = '',
-    role = 'SHIPPER',
-    docs = '',
-  } = req.body || {};
+app.post('/api/auth/account', async (req, res) => {
+  try {
+    const {
+      mode = 'LOGIN',
+      name = '',
+      companyName = '',
+      phone = '',
+      currentCity = '',
+      preferredRoute = '',
+      email = '',
+      password = '',
+      role = 'SHIPPER',
+      docs = '',
+    } = req.body || {};
 
-  const normEmail = String(email || '').trim().toLowerCase();
-  const normRole = String(role || 'SHIPPER').trim().toUpperCase();
-  const cleanPass = String(password || '').trim();
+    const normEmail = String(email || '').trim().toLowerCase();
+    const normRole = String(role || 'SHIPPER').trim().toUpperCase();
+    const cleanPass = String(password || '').trim();
 
-  if (!isValidEmail(normEmail)) {
-    return res.status(400).json({
-      error: 'Please enter a complete, valid email address (for example: name@example.com).',
-    });
-  }
-
-  if (!cleanPass || cleanPass.length < 4) {
-    return res.status(400).json({
-      error: 'Password is required (minimum 4 characters).',
-    });
-  }
-
-  let formattedPhone = '';
-  if (String(phone || '').trim()) {
-    formattedPhone = formatUsPhone(phone);
-    if (!formattedPhone) {
+    if (!isValidEmail(normEmail)) {
       return res.status(400).json({
-        error: 'Please enter a valid 10-digit US phone number, e.g. (555) 123-4567.',
+        error: 'Please enter a complete, valid email address (for example: name@example.com).',
       });
     }
-  }
 
-  const existing = users.find(
-    (u) => u.email.toLowerCase() === normEmail && u.role === normRole
-  );
+    if (!cleanPass || cleanPass.length < 4) {
+      return res.status(400).json({
+        error: 'Password is required (minimum 4 characters).',
+      });
+    }
 
-  if (mode === 'LOGIN') {
-    if (!existing) {
-      return res.status(404).json({
-        error: `No ${normRole} account found for ${normEmail}. Click Sign Up or Reset Password.`,
+    let formattedPhone = '';
+    if (String(phone || '').trim()) {
+      formattedPhone = formatUsPhone(phone);
+      if (!formattedPhone) {
+        return res.status(400).json({
+          error: 'Please enter a valid 10-digit US phone number, e.g. (555) 123-4567.',
+        });
+      }
+    }
+
+    const existing = await findUserPg(normEmail, normRole);
+
+    if (mode === 'LOGIN') {
+      if (!existing) {
+        return res.status(404).json({
+          error: `No ${normRole} account found for ${normEmail}. Click Sign Up or Reset Password.`,
+        });
+      }
+      if (existing.password !== cleanPass) {
+        return res.status(401).json({
+          error: 'Incorrect password for this account. Click "Reset Password" below to set a new password.',
+        });
+      }
+      return res.json({
+        message: `Signed in to ${normRole}.`,
+        user: {
+          name: existing.name,
+          companyName: existing.companyName,
+          phone: existing.phone,
+          email: existing.email,
+          role: existing.role,
+          docs: existing.docs,
+          docsVerified: true,
+        },
       });
     }
-    if (existing.password !== cleanPass) {
-      return res.status(401).json({
-        error: 'Incorrect password for this account. Click "Reset Password" below to set a new password.',
+
+    if (existing) {
+      return res.status(409).json({
+        error: `An account with ${normEmail} already exists in ${normRole}. Please click Login or Reset Password.`,
       });
     }
+
+    const created = {
+      name: String(name || normEmail.split('@')[0]).trim(),
+      companyName: String(companyName || '').trim(),
+      phone: formattedPhone,
+      currentCity: String(currentCity || '').trim(),
+      preferredRoute: String(preferredRoute || '').trim(),
+      email: normEmail,
+      password: cleanPass,
+      role: normRole,
+      docs: String(docs || `${normRole}-VERIFIED`).trim(),
+      docsVerified: true,
+    };
+    await upsertUserPg(created);
+
     return res.json({
-      message: `Signed in to ${normRole}.`,
+      message: `${normRole} account created.`,
       user: {
-        name: existing.name,
-        companyName: existing.companyName,
-        phone: existing.phone,
-        email: existing.email,
-        role: existing.role,
-        docs: existing.docs,
+        name: created.name,
+        companyName: created.companyName,
+        phone: created.phone,
+        email: created.email,
+        role: created.role,
+        docs: created.docs,
         docsVerified: true,
       },
     });
+  } catch (err) {
+    console.error('Auth error:', err);
+    return res.status(500).json({ error: 'Database error during authentication.' });
   }
-
-  if (existing) {
-    return res.status(409).json({
-      error: `An account with ${normEmail} already exists in ${normRole}. Please click Login or Reset Password.`,
-    });
-  }
-
-  const created = {
-    name: String(name || normEmail.split('@')[0]).trim(),
-    companyName: String(companyName || '').trim(),
-    phone: formattedPhone,
-    currentCity: String(currentCity || '').trim(),
-    preferredRoute: String(preferredRoute || '').trim(),
-    email: normEmail,
-    password: cleanPass,
-    role: normRole,
-    docs: String(docs || `${normRole}-VERIFIED`).trim(),
-    docsVerified: true,
-  };
-  users.push(created);
-  saveDatabaseToFile();
-
-  return res.json({
-    message: `${normRole} account created.`,
-    user: {
-      name: created.name,
-      companyName: created.companyName,
-      phone: created.phone,
-      email: created.email,
-      role: created.role,
-      docs: created.docs,
-      docsVerified: true,
-    },
-  });
 });
 
-app.post('/api/auth/reset-password', (req, res) => {
-  const {
-    email = '',
-    role = 'SHIPPER',
-    newPassword = '',
-    name = '',
-    companyName = '',
-    phone = '',
-  } = req.body || {};
+app.post('/api/auth/reset-password', async (req, res) => {
+  try {
+    const {
+      email = '',
+      role = 'SHIPPER',
+      newPassword = '',
+      name = '',
+      companyName = '',
+      phone = '',
+    } = req.body || {};
 
-  const normEmail = String(email || '').trim().toLowerCase();
-  const normRole = String(role || 'SHIPPER').trim().toUpperCase();
-  const nextPass = String(newPassword || '').trim();
+    const normEmail = String(email || '').trim().toLowerCase();
+    const normRole = String(role || 'SHIPPER').trim().toUpperCase();
+    const nextPass = String(newPassword || '').trim();
 
-  if (!isValidEmail(normEmail)) {
-    return res.status(400).json({ error: 'Please enter a valid email address.' });
-  }
-  if (!nextPass || nextPass.length < 4) {
-    return res.status(400).json({ error: 'New password must be at least 4 characters.' });
-  }
+    if (!isValidEmail(normEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    if (!nextPass || nextPass.length < 4) {
+      return res.status(400).json({ error: 'New password must be at least 4 characters.' });
+    }
 
-  const account = users.find(
-    (u) => u.email.toLowerCase() === normEmail && u.role === normRole
-  );
+    const account = await findUserPg(normEmail, normRole);
+    if (!account) {
+      return res.status(404).json({
+        error: `No ${normRole} account found for ${normEmail}. Please create an account first.`,
+      });
+    }
 
-  if (!account) {
-    return res.status(404).json({
-      error: `No ${normRole} account found for ${normEmail}. Please create an account first.`,
+    account.password = nextPass;
+    if (name && String(name).trim()) account.name = String(name).trim();
+    if (companyName && String(companyName).trim()) account.companyName = String(companyName).trim();
+    if (phone && String(phone).trim()) {
+      const p = formatUsPhone(phone);
+      if (p) account.phone = p;
+    }
+    await upsertUserPg(account);
+
+    return res.json({
+      message: `Password reset successfully for ${normEmail} (${normRole}).`,
+      user: {
+        name: account.name,
+        companyName: account.companyName,
+        phone: account.phone,
+        email: account.email,
+        role: account.role,
+        docs: account.docs,
+        docsVerified: true,
+      },
     });
+  } catch (err) {
+    console.error('Reset password error:', err);
+    return res.status(500).json({ error: 'Database error while resetting password.' });
   }
-
-  account.password = nextPass;
-  if (name && String(name).trim()) account.name = String(name).trim();
-  if (companyName && String(companyName).trim()) account.companyName = String(companyName).trim();
-  if (phone && String(phone).trim()) {
-    const p = formatUsPhone(phone);
-    if (p) account.phone = p;
-  }
-  saveDatabaseToFile();
-
-  return res.json({
-    message: `Password reset successfully for ${normEmail} (${normRole}).`,
-    user: {
-      name: account.name,
-      companyName: account.companyName,
-      phone: account.phone,
-      email: account.email,
-      role: account.role,
-      docs: account.docs,
-      docsVerified: true,
-    },
-  });
 });
 
-app.post('/api/stripe/demo-card', (req, res) => {
-  const {
-    email = '',
-    role = 'SHIPPER',
-    cardholderName = '',
-    cardInput = '',
-  } = req.body || {};
+app.post('/api/stripe/demo-card', async (req, res) => {
+  try {
+    const {
+      email = '',
+      role = 'SHIPPER',
+      cardholderName = '',
+      cardInput = '',
+    } = req.body || {};
 
-  const normEmail = String(email || '').trim().toLowerCase();
-  const normRole = String(role || 'SHIPPER').trim().toUpperCase();
-  const cleanHolder = String(cardholderName || '').trim();
-  const digits = String(cardInput || '').replace(/\D/g, '');
+    const normEmail = String(email || '').trim().toLowerCase();
+    const normRole = String(role || 'SHIPPER').trim().toUpperCase();
+    const cleanHolder = String(cardholderName || '').trim();
+    const digits = String(cardInput || '').replace(/\D/g, '');
 
-  if (!isValidEmail(normEmail)) {
-    return res.status(400).json({ error: 'Valid account email is required.' });
-  }
-  if (!cleanHolder || digits.length < 4) {
-    return res.status(400).json({
-      error: 'Please enter cardholder name and at least 4 digits of a demo card.',
+    if (!isValidEmail(normEmail)) {
+      return res.status(400).json({ error: 'Valid account email is required.' });
+    }
+    if (!cleanHolder || digits.length < 4) {
+      return res.status(400).json({
+        error: 'Please enter cardholder name and at least 4 digits of a demo card.',
+      });
+    }
+
+    const last4 = digits.slice(-4);
+    const key = `${normRole}:${normEmail}`;
+    const cardRecord = {
+      provider: 'STRIPE_DEMO',
+      role: normRole,
+      email: normEmail,
+      cardholderName: cleanHolder,
+      last4,
+      updatedAt: new Date().toISOString(),
+    };
+    await upsertPaymentMethodPg(key, cardRecord);
+
+    return res.json({
+      message: `Demo card ending in ${last4} attached to ${normRole}.`,
+      card: cardRecord,
     });
+  } catch (err) {
+    console.error('Demo card error:', err);
+    return res.status(500).json({ error: 'Database error saving demo card.' });
   }
-
-  const last4 = digits.slice(-4);
-  const key = `${normRole}:${normEmail}`;
-  paymentMethods[key] = {
-    provider: 'STRIPE_DEMO',
-    role: normRole,
-    email: normEmail,
-    cardholderName: cleanHolder,
-    last4,
-    updatedAt: new Date().toISOString(),
-  };
-  saveDatabaseToFile();
-
-  return res.json({
-    message: `Demo card ending in ${last4} attached to ${normRole}.`,
-    card: paymentMethods[key],
-  });
 });
 
-app.get('/api/overview', (req, res) => {
-  const role = String(req.query.role || 'SHIPPER').trim().toUpperCase();
-  const email = String(req.query.email || '').trim().toLowerCase();
+app.get('/api/overview', async (req, res) => {
+  try {
+    const role = String(req.query.role || 'SHIPPER').trim().toUpperCase();
+    const email = String(req.query.email || '').trim().toLowerCase();
 
-  if (!isValidEmail(email)) {
-    return res.status(401).json({
-      error: 'Valid authenticated email is required.',
-      loads: [],
-      trucks: [],
-      notifications: [],
+    if (!isValidEmail(email)) {
+      return res.status(401).json({
+        error: 'Valid authenticated email is required.',
+        loads: [],
+        trucks: [],
+        notifications: [],
+        truckSizes,
+      });
+    }
+
+    const account = await findUserPg(email, role);
+    if (!account) {
+      return res.status(403).json({
+        error: 'Account not found for this portal.',
+        loads: [],
+        trucks: [],
+        notifications: [],
+        truckSizes,
+      });
+    }
+
+    const allLoads = await getAllLoadsPg();
+    const ownerTrucks = role === 'TRUCK_OWNER' ? await getTrucksByOwnerPg(email) : [];
+
+    const scopedLoads = allLoads.filter((l) => {
+      if (role === 'SHIPPER' || role === 'BROKER') {
+        return (
+          String(l.postedByEmail || '').toLowerCase() === email &&
+          l.postedByRole === role
+        );
+      }
+      if (role === 'DRIVER') {
+        return (
+          l.status === 'NEW' ||
+          String(l.acceptedByEmail || '').toLowerCase() === email ||
+          (account.companyName &&
+            String(l.acceptedDriverCompany || '').toLowerCase() ===
+              account.companyName.toLowerCase()) ||
+          (account.phone &&
+            String(l.acceptedDriverPhone || '').trim() ===
+              String(account.phone).trim())
+        );
+      }
+      if (role === 'TRUCK_OWNER') {
+        const ownedUnits = new Set(
+          ownerTrucks.map((t) => String(t.truckUnit || '').trim().toLowerCase())
+        );
+        const ownedDrivers = new Set(
+          ownerTrucks.map((t) => String(t.driverName || '').trim().toLowerCase())
+        );
+        return (
+          l.status === 'NEW' ||
+          ownedUnits.has(String(l.acceptedTruckUnit || '').trim().toLowerCase()) ||
+          ownedDrivers.has(String(l.acceptedDriverName || '').trim().toLowerCase()) ||
+          (account.companyName &&
+            String(l.acceptedDriverCompany || '').toLowerCase() ===
+              account.companyName.toLowerCase())
+        );
+      }
+      return false;
+    });
+
+    const scopedNotifs = await getNotificationsByOwnerPg(email);
+    const demoCard = await getPaymentMethodPg(`${role}:${email}`);
+
+    return res.json({
       truckSizes,
+      market: { liveDieselPrice: 3.9 },
+      loads: scopedLoads,
+      trucks: ownerTrucks,
+      notifications: scopedNotifs,
+      demoCard,
     });
+  } catch (err) {
+    console.error('Overview error:', err);
+    return res.status(500).json({ error: 'Database error loading overview.' });
   }
-
-  const account = users.find(
-    (u) => u.email.toLowerCase() === email && u.role === role
-  );
-  if (!account) {
-    return res.status(403).json({
-      error: 'Account not found for this portal.',
-      loads: [],
-      trucks: [],
-      notifications: [],
-      truckSizes,
-    });
-  }
-
-  const scopedLoads = loads.filter((l) => {
-    if (role === 'SHIPPER' || role === 'BROKER') {
-      return (
-        String(l.postedByEmail || '').toLowerCase() === email &&
-        l.postedByRole === role
-      );
-    }
-    if (role === 'DRIVER') {
-      return (
-        l.status === 'NEW' ||
-        String(l.acceptedByEmail || '').toLowerCase() === email ||
-        (account.companyName &&
-          String(l.acceptedDriverCompany || '').toLowerCase() ===
-            account.companyName.toLowerCase()) ||
-        (account.phone &&
-          String(l.acceptedDriverPhone || '').trim() ===
-            String(account.phone).trim())
-      );
-    }
-    if (role === 'TRUCK_OWNER') {
-      const ownerTrucks = trucks.filter(
-        (t) => String(t.ownerEmail || '').toLowerCase() === email
-      );
-      const ownedUnits = new Set(
-        ownerTrucks.map((t) => String(t.truckUnit || '').trim().toLowerCase())
-      );
-      const ownedDrivers = new Set(
-        ownerTrucks.map((t) => String(t.driverName || '').trim().toLowerCase())
-      );
-      return (
-        l.status === 'NEW' ||
-        ownedUnits.has(String(l.acceptedTruckUnit || '').trim().toLowerCase()) ||
-        ownedDrivers.has(String(l.acceptedDriverName || '').trim().toLowerCase()) ||
-        (account.companyName &&
-          String(l.acceptedDriverCompany || '').toLowerCase() ===
-            account.companyName.toLowerCase())
-      );
-    }
-    return false;
-  });
-
-  const scopedTrucks =
-    role === 'TRUCK_OWNER'
-      ? trucks.filter((t) => String(t.ownerEmail || '').toLowerCase() === email)
-      : [];
-
-  const scopedNotifs = notifications.filter(
-    (n) => String(n.ownerEmail || '').toLowerCase() === email
-  );
-
-  return res.json({
-    truckSizes,
-    market: { liveDieselPrice: 3.9 },
-    loads: scopedLoads,
-    trucks: scopedTrucks,
-    notifications: scopedNotifs,
-    demoCard: paymentMethods[`${role}:${email}`] || null,
-  });
 });
 
 app.post('/api/auto-rate', async (req, res) => {
@@ -895,287 +984,316 @@ app.post('/api/auto-rate', async (req, res) => {
 });
 
 app.post('/api/loads', async (req, res) => {
-  const {
-    companyName = '',
-    postedByEmail = '',
-    postedByRole = 'SHIPPER',
-    cargoItem = '',
-    cargoType = '',
-    origin = '',
-    destination = '',
-    pickupDate = '',
-    pickupTime = '',
-    weightLbs = 32000,
-    equipmentType = '53 ft Dry Van',
-    loadMode = 'Full Load',
-    miles: inputMiles = null,
-    tollsUsd = null,
-    dieselPrice = 3.9,
-    weatherCode = 'clear',
-    backhaulState = 'auto',
-    corridorType = 'auto',
-    agreed = false,
-  } = req.body || {};
+  try {
+    const {
+      companyName = '',
+      postedByEmail = '',
+      postedByRole = 'SHIPPER',
+      cargoItem = '',
+      cargoType = '',
+      origin = '',
+      destination = '',
+      pickupDate = '',
+      pickupTime = '',
+      weightLbs = 32000,
+      equipmentType = '53 ft Dry Van',
+      loadMode = 'Full Load',
+      miles: inputMiles = null,
+      tollsUsd = null,
+      dieselPrice = 3.9,
+      weatherCode = 'clear',
+      backhaulState = 'auto',
+      corridorType = 'auto',
+      agreed = false,
+    } = req.body || {};
 
-  const normEmail = String(postedByEmail || '').trim().toLowerCase();
-  const normRole = String(postedByRole || 'SHIPPER').trim().toUpperCase();
+    const normEmail = String(postedByEmail || '').trim().toLowerCase();
+    const normRole = String(postedByRole || 'SHIPPER').trim().toUpperCase();
 
-  if (!agreed) {
-    return res.status(400).json({ error: 'Please confirm the load checkbox first.' });
-  }
-  if (!isValidEmail(normEmail) || !origin || !destination) {
-    return res.status(400).json({ error: 'Valid email, origin, and destination are required.' });
-  }
+    if (!agreed) {
+      return res.status(400).json({ error: 'Please confirm the load checkbox first.' });
+    }
+    if (!isValidEmail(normEmail) || !origin || !destination) {
+      return res.status(400).json({ error: 'Valid email, origin, and destination are required.' });
+    }
 
-  const explicitMiles = Number(inputMiles) > 0 ? Number(inputMiles) : null;
-  const apiMiles = explicitMiles || (await getGoogleDistanceMiles(origin, destination));
-  const q = computeQuote(origin, destination, normRole, weightLbs, equipmentType, loadMode, dieselPrice, apiMiles, {
-    tollsUsd,
-    weatherCode,
-    backhaulState,
-    corridorType,
-    pickupDate,
-  });
-  const codeNum = Math.floor(100000 + Math.random() * 900000);
-  const loadCode = `ZV-${codeNum}`;
-
-  const isoDate = pickupDate || '2026-12-08';
-  const parts = String(isoDate).split('-');
-  const formattedDate =
-    parts.length === 3 ? `${parts[1]}/${parts[2]}/${parts[0]}` : isoDate;
-
-  const newLoad = {
-    loadCode,
-    companyName: String(companyName || normEmail.split('@')[0]).trim(),
-    postedByEmail: normEmail,
-    postedByRole: normRole,
-    cargoItem: String(cargoItem || cargoType || 'General Freight').trim(),
-    cargoType: String(cargoType || cargoItem || 'General Freight').trim(),
-    origin: String(origin).trim(),
-    destination: String(destination).trim(),
-    pickupDate: isoDate,
-    pickupDateIso: isoDate,
-    pickupDateFormatted: formattedDate,
-    pickupTime: String(pickupTime || '09:00').trim(),
-    weightLbs: Number(weightLbs || 32000),
-    equipmentType: String(equipmentType || '53 ft Dry Van').trim(),
-    loadMode: String(loadMode || 'Full Load').trim(),
-    miles: q.miles,
-    kilometers: q.kilometers,
-    tollsUsd: q.tollsUsd,
-    weatherCondition: q.weatherLabel,
-    seasonCondition: q.seasonLabel,
-    backhaulCondition: q.backhaulLabel,
-    corridorCondition: q.corridorLabel,
-    dieselPricePerGal: q.dieselPrice,
-    perMileRate: q.perMileRate,
-    freightRateAmount: q.freightRateAmount,
-    commissionPercent: q.commissionPercent,
-    commissionAmount: q.commissionAmount,
-    commissionRecipient: 'ZORVIKO_PLATFORM',
-    totalRateAmount: q.totalRateAmount,
-    carrierNetPayout: q.carrierNetPayout,
-    laneReason: q.laneReason,
-    status: 'NEW',
-    acceptedByEmail: '',
-    acceptedDriverCompany: '',
-    acceptedByCompany: '',
-    acceptedDriverName: '',
-    acceptedDriverPhone: '',
-    acceptedTruckUnit: '',
-    trackingCity: String(origin).trim(),
-    driverRestMode: false,
-  };
-
-  loads.unshift(newLoad);
-  notifications.unshift({
-    ownerEmail: normEmail,
-    title: `Load ${loadCode} Created`,
-    detail: `${newLoad.origin} → ${newLoad.destination} (${newLoad.equipmentType})`,
-    time: new Date().toLocaleTimeString(),
-  });
-  saveDatabaseToFile();
-
-  return res.json({
-    message: `Load ${loadCode} posted.`,
-    load: newLoad,
-  });
-});
-
-app.post('/api/loads/:code/accept', (req, res) => {
-  const code = String(req.params.code || '').trim();
-  const {
-    driverCompanyName = '',
-    acceptedByEmail = '',
-    truckUnit = '',
-    driverName = '',
-    driverPhone = '',
-    agreed = false,
-  } = req.body || {};
-
-  if (!agreed) {
-    return res.status(400).json({ error: 'Please accept agreement terms.' });
-  }
-  const formattedPhone = formatUsPhone(driverPhone);
-  if (!driverCompanyName || !formattedPhone) {
-    return res.status(400).json({
-      error: 'Driver Company Reference and a valid 10-digit US Driver Phone (e.g. (555) 123-4567) are required.',
+    const explicitMiles = Number(inputMiles) > 0 ? Number(inputMiles) : null;
+    const apiMiles = explicitMiles || (await getGoogleDistanceMiles(origin, destination));
+    const q = computeQuote(origin, destination, normRole, weightLbs, equipmentType, loadMode, dieselPrice, apiMiles, {
+      tollsUsd,
+      weatherCode,
+      backhaulState,
+      corridorType,
+      pickupDate,
     });
-  }
+    const codeNum = Math.floor(100000 + Math.random() * 900000);
+    const loadCode = `ZV-${codeNum}`;
 
-  const target = loads.find((l) => l.loadCode === code);
-  if (!target) {
-    return res.status(404).json({ error: 'Load not found.' });
-  }
+    const isoDate = pickupDate || '2026-12-08';
+    const parts = String(isoDate).split('-');
+    const formattedDate =
+      parts.length === 3 ? `${parts[1]}/${parts[2]}/${parts[0]}` : isoDate;
 
-  target.status = 'ACTIVE';
-  target.acceptedByEmail = String(acceptedByEmail || '').trim().toLowerCase();
-  target.acceptedDriverCompany = String(driverCompanyName).trim();
-  target.acceptedByCompany = String(driverCompanyName).trim();
-  target.acceptedDriverName = String(driverName || 'Assigned Driver').trim();
-  target.acceptedDriverPhone = formattedPhone;
-  target.acceptedTruckUnit = String(truckUnit || 'ZV-1023').trim();
-
-  if (target.postedByEmail) {
-    notifications.unshift({
-      ownerEmail: target.postedByEmail,
-      title: `Order ${code} Accepted`,
-      detail: `${target.acceptedDriverName} (${target.acceptedDriverCompany}, Truck: ${target.acceptedTruckUnit}, Phone: ${target.acceptedDriverPhone})`,
-      time: new Date().toLocaleTimeString(),
-    });
-  }
-  if (target.acceptedByEmail) {
-    notifications.unshift({
-      ownerEmail: target.acceptedByEmail,
-      title: `Order ${code} Confirmed`,
-      detail: `${target.companyName} • ${target.origin} → ${target.destination}`,
-      time: new Date().toLocaleTimeString(),
-    });
-  }
-  saveDatabaseToFile();
-
-  return res.json({
-    message: `Order ${code} accepted.`,
-    load: target,
-  });
-});
-
-app.patch('/api/driver/company', (req, res) => {
-  const { email = '', companyName = '', removedFromCompany = false } = req.body || {};
-  const normEmail = String(email || '').trim().toLowerCase();
-  const user = users.find(
-    (u) => u.email.toLowerCase() === normEmail && u.role === 'DRIVER'
-  );
-  if (!user) {
-    return res.status(404).json({ error: 'Driver account not found.' });
-  }
-  user.companyName = removedFromCompany
-    ? 'UNASSIGNED'
-    : String(companyName || 'UNASSIGNED').trim();
-  saveDatabaseToFile();
-
-  return res.json({
-    message: `Company reference updated to ${user.companyName}.`,
-    user,
-  });
-});
-
-app.post('/api/trucks', (req, res) => {
-  const {
-    ownerCompany = '',
-    ownerEmail = '',
-    truckUnit = '',
-    equipmentType = '53 ft Dry Van',
-    driverName = '',
-    driverPhone = '',
-    currentCity = '',
-    preferredRoute = '',
-    restMode = false,
-  } = req.body || {};
-
-  const normEmail = String(ownerEmail || '').trim().toLowerCase();
-  const formattedPhone = driverPhone ? formatUsPhone(driverPhone) : '';
-  if (driverPhone && !formattedPhone) {
-    return res.status(400).json({ error: 'Please enter a valid 10-digit US driver phone number.' });
-  }
-  if (!isValidEmail(normEmail) || !truckUnit || !driverName) {
-    return res.status(400).json({ error: 'Valid owner email, truck #, and driver name are required.' });
-  }
-
-  const entry = {
-    ownerCompany: String(ownerCompany || normEmail.split('@')[0]).trim(),
-    ownerEmail: normEmail,
-    truckUnit: String(truckUnit).trim(),
-    equipmentType: String(equipmentType).trim(),
-    driverName: String(driverName).trim(),
-    driverPhone: formattedPhone || '',
-    currentCity: String(currentCity).trim(),
-    preferredRoute: String(preferredRoute).trim(),
-    restMode: Boolean(restMode),
-  };
-  trucks.unshift(entry);
-  saveDatabaseToFile();
-
-  return res.json({
-    message: `Truck ${entry.truckUnit} saved.`,
-    truck: entry,
-  });
-});
-
-app.get('/api/receipt/:code', (req, res) => {
-  const code = String(req.params.code || '').trim();
-  const role = String(req.query.role || '').trim().toUpperCase();
-  const found = loads.find((l) => l.loadCode.toUpperCase() === code.toUpperCase());
-  if (!found) {
-    return res.status(404).json({ error: `No receipt found for code ${code}.` });
-  }
-
-  const baseFreight = Number(found.carrierNetPayout || found.freightRateAmount || 0);
-  const effectiveRole = role || String(found.postedByRole || 'SHIPPER').toUpperCase();
-  const isCarrierSide = effectiveRole === 'DRIVER' || effectiveRole === 'TRUCK_OWNER';
-
-  const commissionPercent = isCarrierSide ? 0 : getCommissionPercentByRole(effectiveRole);
-  const commissionAmount = isCarrierSide
-    ? 0
-    : Number(((baseFreight * commissionPercent) / 100).toFixed(2));
-  const totalRateAmount = isCarrierSide
-    ? baseFreight
-    : Number((baseFreight + commissionAmount).toFixed(2));
-
-  return res.json({
-    receipt: {
-      loadCode: found.loadCode,
-      companyName: found.companyName,
-      postedByEmail: found.postedByEmail,
-      postedByRole: found.postedByRole,
-      cargoItem: found.cargoItem,
-      origin: found.origin,
-      destination: found.destination,
-      pickupDateFormatted: found.pickupDateFormatted,
-      pickupTime: found.pickupTime,
-      weightLbs: found.weightLbs,
-      equipmentType: found.equipmentType,
-      loadMode: found.loadMode,
-      miles: found.miles,
-      kilometers: found.kilometers,
-      status: found.status,
-      acceptedDriverName: found.acceptedDriverName,
-      acceptedDriverCompany: found.acceptedDriverCompany,
-      acceptedDriverPhone: found.acceptedDriverPhone,
-      acceptedTruckUnit: found.acceptedTruckUnit,
-      freightRateAmount: baseFreight,
-      carrierNetPayout: baseFreight,
-      commissionPercent,
-      commissionAmount,
+    const newLoad = {
+      loadCode,
+      companyName: String(companyName || normEmail.split('@')[0]).trim(),
+      postedByEmail: normEmail,
+      postedByRole: normRole,
+      cargoItem: String(cargoItem || cargoType || 'General Freight').trim(),
+      cargoType: String(cargoType || cargoItem || 'General Freight').trim(),
+      origin: String(origin).trim(),
+      destination: String(destination).trim(),
+      pickupDate: isoDate,
+      pickupDateIso: isoDate,
+      pickupDateFormatted: formattedDate,
+      pickupTime: String(pickupTime || '09:00').trim(),
+      weightLbs: Number(weightLbs || 32000),
+      equipmentType: String(equipmentType || '53 ft Dry Van').trim(),
+      loadMode: String(loadMode || 'Full Load').trim(),
+      miles: q.miles,
+      kilometers: q.kilometers,
+      tollsUsd: q.tollsUsd,
+      weatherCondition: q.weatherLabel,
+      seasonCondition: q.seasonLabel,
+      backhaulCondition: q.backhaulLabel,
+      corridorCondition: q.corridorLabel,
+      dieselPricePerGal: q.dieselPrice,
+      perMileRate: q.perMileRate,
+      freightRateAmount: q.freightRateAmount,
+      commissionPercent: q.commissionPercent,
+      commissionAmount: q.commissionAmount,
       commissionRecipient: 'ZORVIKO_PLATFORM',
-      totalRateAmount,
-      paymentReference: {
-        statementNote: `${found.loadCode}: Shipper (${found.companyName}) • Route (${found.origin} → ${found.destination}) • Driver (${found.acceptedDriverName || 'Pending'} / ${found.acceptedDriverCompany || 'Pending'}).`,
-      },
-    },
-  });
+      totalRateAmount: q.totalRateAmount,
+      carrierNetPayout: q.carrierNetPayout,
+      laneReason: q.laneReason,
+      status: 'NEW',
+      acceptedByEmail: '',
+      acceptedDriverCompany: '',
+      acceptedByCompany: '',
+      acceptedDriverName: '',
+      acceptedDriverPhone: '',
+      acceptedTruckUnit: '',
+      trackingCity: String(origin).trim(),
+      driverRestMode: false,
+    };
+
+    await upsertLoadPg(newLoad);
+    await insertNotificationPg({
+      ownerEmail: normEmail,
+      title: `Load ${loadCode} Created`,
+      detail: `${newLoad.origin} → ${newLoad.destination} (${newLoad.equipmentType})`,
+      time: new Date().toLocaleTimeString(),
+    });
+
+    return res.json({
+      message: `Load ${loadCode} posted.`,
+      load: newLoad,
+    });
+  } catch (err) {
+    console.error('Create load error:', err);
+    return res.status(500).json({ error: 'Database error creating load.' });
+  }
 });
 
-app.listen(PORT, () => {
-  console.log(`ZORVIKO server running on http://localhost:${PORT} (DB: ${DB_FILE_PATH})`);
+app.post('/api/loads/:code/accept', async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim();
+    const {
+      driverCompanyName = '',
+      acceptedByEmail = '',
+      truckUnit = '',
+      driverName = '',
+      driverPhone = '',
+      agreed = false,
+    } = req.body || {};
+
+    if (!agreed) {
+      return res.status(400).json({ error: 'Please accept agreement terms.' });
+    }
+    const formattedPhone = formatUsPhone(driverPhone);
+    if (!driverCompanyName || !formattedPhone) {
+      return res.status(400).json({
+        error: 'Driver Company Reference and a valid 10-digit US Driver Phone (e.g. (555) 123-4567) are required.',
+      });
+    }
+
+    const target = await findLoadByCodePg(code);
+    if (!target) {
+      return res.status(404).json({ error: 'Load not found.' });
+    }
+
+    target.status = 'ACTIVE';
+    target.acceptedByEmail = String(acceptedByEmail || '').trim().toLowerCase();
+    target.acceptedDriverCompany = String(driverCompanyName).trim();
+    target.acceptedByCompany = String(driverCompanyName).trim();
+    target.acceptedDriverName = String(driverName || 'Assigned Driver').trim();
+    target.acceptedDriverPhone = formattedPhone;
+    target.acceptedTruckUnit = String(truckUnit || 'ZV-1023').trim();
+
+    await upsertLoadPg(target);
+
+    if (target.postedByEmail) {
+      await insertNotificationPg({
+        ownerEmail: target.postedByEmail,
+        title: `Order ${code} Accepted`,
+        detail: `${target.acceptedDriverName} (${target.acceptedDriverCompany}, Truck: ${target.acceptedTruckUnit}, Phone: ${target.acceptedDriverPhone})`,
+        time: new Date().toLocaleTimeString(),
+      });
+    }
+    if (target.acceptedByEmail) {
+      await insertNotificationPg({
+        ownerEmail: target.acceptedByEmail,
+        title: `Order ${code} Confirmed`,
+        detail: `${target.companyName} • ${target.origin} → ${target.destination}`,
+        time: new Date().toLocaleTimeString(),
+      });
+    }
+
+    return res.json({
+      message: `Order ${code} accepted.`,
+      load: target,
+    });
+  } catch (err) {
+    console.error('Accept load error:', err);
+    return res.status(500).json({ error: 'Database error accepting load.' });
+  }
 });
+
+app.patch('/api/driver/company', async (req, res) => {
+  try {
+    const { email = '', companyName = '', removedFromCompany = false } = req.body || {};
+    const normEmail = String(email || '').trim().toLowerCase();
+    const user = await findUserPg(normEmail, 'DRIVER');
+    if (!user) {
+      return res.status(404).json({ error: 'Driver account not found.' });
+    }
+    user.companyName = removedFromCompany
+      ? 'UNASSIGNED'
+      : String(companyName || 'UNASSIGNED').trim();
+    await upsertUserPg(user);
+
+    return res.json({
+      message: `Company reference updated to ${user.companyName}.`,
+      user,
+    });
+  } catch (err) {
+    console.error('Update driver company error:', err);
+    return res.status(500).json({ error: 'Database error updating driver company.' });
+  }
+});
+
+app.post('/api/trucks', async (req, res) => {
+  try {
+    const {
+      ownerCompany = '',
+      ownerEmail = '',
+      truckUnit = '',
+      equipmentType = '53 ft Dry Van',
+      driverName = '',
+      driverPhone = '',
+      currentCity = '',
+      preferredRoute = '',
+      restMode = false,
+    } = req.body || {};
+
+    const normEmail = String(ownerEmail || '').trim().toLowerCase();
+    const formattedPhone = driverPhone ? formatUsPhone(driverPhone) : '';
+    if (driverPhone && !formattedPhone) {
+      return res.status(400).json({ error: 'Please enter a valid 10-digit US driver phone number.' });
+    }
+    if (!isValidEmail(normEmail) || !truckUnit || !driverName) {
+      return res.status(400).json({ error: 'Valid owner email, truck #, and driver name are required.' });
+    }
+
+    const entry = {
+      ownerCompany: String(ownerCompany || normEmail.split('@')[0]).trim(),
+      ownerEmail: normEmail,
+      truckUnit: String(truckUnit).trim(),
+      equipmentType: String(equipmentType).trim(),
+      driverName: String(driverName).trim(),
+      driverPhone: formattedPhone || '',
+      currentCity: String(currentCity).trim(),
+      preferredRoute: String(preferredRoute).trim(),
+      restMode: Boolean(restMode),
+    };
+    await insertTruckPg(entry);
+
+    return res.json({
+      message: `Truck ${entry.truckUnit} saved.`,
+      truck: entry,
+    });
+  } catch (err) {
+    console.error('Save truck error:', err);
+    return res.status(500).json({ error: 'Database error saving truck.' });
+  }
+});
+
+app.get('/api/receipt/:code', async (req, res) => {
+  try {
+    const code = String(req.params.code || '').trim();
+    const role = String(req.query.role || '').trim().toUpperCase();
+    const found = await findLoadByCodePg(code);
+    if (!found) {
+      return res.status(404).json({ error: `No receipt found for code ${code}.` });
+    }
+
+    const baseFreight = Number(found.carrierNetPayout || found.freightRateAmount || 0);
+    const effectiveRole = role || String(found.postedByRole || 'SHIPPER').toUpperCase();
+    const isCarrierSide = effectiveRole === 'DRIVER' || effectiveRole === 'TRUCK_OWNER';
+
+    const commissionPercent = isCarrierSide ? 0 : getCommissionPercentByRole(effectiveRole);
+    const commissionAmount = isCarrierSide
+      ? 0
+      : Number(((baseFreight * commissionPercent) / 100).toFixed(2));
+    const totalRateAmount = isCarrierSide
+      ? baseFreight
+      : Number((baseFreight + commissionAmount).toFixed(2));
+
+    return res.json({
+      receipt: {
+        loadCode: found.loadCode,
+        companyName: found.companyName,
+        postedByEmail: found.postedByEmail,
+        postedByRole: found.postedByRole,
+        cargoItem: found.cargoItem,
+        origin: found.origin,
+        destination: found.destination,
+        pickupDateFormatted: found.pickupDateFormatted,
+        pickupTime: found.pickupTime,
+        weightLbs: found.weightLbs,
+        equipmentType: found.equipmentType,
+        loadMode: found.loadMode,
+        miles: found.miles,
+        kilometers: found.kilometers,
+        status: found.status,
+        acceptedDriverName: found.acceptedDriverName,
+        acceptedDriverCompany: found.acceptedDriverCompany,
+        acceptedDriverPhone: found.acceptedDriverPhone,
+        acceptedTruckUnit: found.acceptedTruckUnit,
+        freightRateAmount: baseFreight,
+        carrierNetPayout: baseFreight,
+        commissionPercent,
+        commissionAmount,
+        commissionRecipient: 'ZORVIKO_PLATFORM',
+        totalRateAmount,
+        paymentReference: {
+          statementNote: `${found.loadCode}: Shipper (${found.companyName}) • Route (${found.origin} → ${found.destination}) • Driver (${found.acceptedDriverName || 'Pending'} / ${found.acceptedDriverCompany || 'Pending'}).`,
+        },
+      },
+    });
+  } catch (err) {
+    console.error('Receipt error:', err);
+    return res.status(500).json({ error: 'Database error fetching receipt.' });
+  }
+});
+
+initPostgres()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`ZORVIKO server running on http://localhost:${PORT} (PostgreSQL connected)`);
+    });
+  })
+  .catch((err) => {
+    console.error('Failed to initialize PostgreSQL:', err);
+    process.exit(1);
+  });
