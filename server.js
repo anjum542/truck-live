@@ -22,6 +22,9 @@ const pool = new Pool({
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Live tracking memory cache (synced with load data_json)
+const liveTrackingCache = new Map();
+
 const defaultInitialLoad = {
   loadCode: 'ZV-784562',
   companyName: 'Apex Cold Chain',
@@ -62,6 +65,10 @@ const defaultInitialLoad = {
   acceptedDriverPhone: '',
   acceptedTruckUnit: '',
   trackingCity: '450 Market St, Dallas, TX 75202',
+  driverLocation: null,
+  remainingMiles: 781,
+  etaMins: 720,
+  lastTrackingUpdate: null,
   driverRestMode: false,
 };
 
@@ -572,6 +579,87 @@ function estimateTollsUsd(origin, destination, miles) {
   return Number((Number(miles || 0) * ratePerMile).toFixed(2));
 }
 
+async function geocodeUsPoint(placeOrCoords) {
+  if (Array.isArray(placeOrCoords) && placeOrCoords.length === 2) {
+    return { lat: Number(placeOrCoords[0]), lng: Number(placeOrCoords[1]), label: `${placeOrCoords[0]}, ${placeOrCoords[1]}` };
+  }
+  const str = String(placeOrCoords || '').trim();
+  const coordMatch = str.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (coordMatch) {
+    return { lat: Number(coordMatch[1]), lng: Number(coordMatch[2]), label: str };
+  }
+  if (!HERE_API_KEY) return null;
+
+  const q = str.toLowerCase().includes('usa') || str.toLowerCase().includes('united states')
+    ? str
+    : `${str}, USA`;
+  const url = `https://geocode.search.hereapi.com/v1/geocode?q=${encodeURIComponent(q)}&in=countryCode:USA&limit=1&apiKey=${encodeURIComponent(HERE_API_KEY)}`;
+  const resp = await fetch(url);
+  const data = await resp.json();
+  const item = data?.items?.[0];
+  if (!item?.position) return null;
+  return {
+    lat: item.position.lat,
+    lng: item.position.lng,
+    label: item.address?.label || str,
+  };
+}
+
+// Accurate USA commercial truck distance using HERE Truck Routing (low-bridge & weight aware)
+async function getHereTruckRouteData(origin, destination, truckType = '53 ft Dry Van', weightLbs = 40000, axles = 5) {
+  if (!HERE_API_KEY) return null;
+  try {
+    const [p1, p2] = await Promise.all([
+      geocodeUsPoint(origin),
+      geocodeUsPoint(destination),
+    ]);
+    if (!p1 || !p2) return null;
+
+    const isBox = String(truckType).toLowerCase().includes('box');
+    const heightCm = isBox ? 381 : 411; // 12'6" box truck vs 13'6" semi
+    const lengthCm = isBox ? 1090 : 2200;
+    const grossKg = Math.round(Number(weightLbs || 40000) * 0.453592);
+
+    const rUrl =
+      `https://router.hereapi.com/v8/routes?transportMode=truck` +
+      `&origin=${p1.lat},${p1.lng}` +
+      `&destination=${p2.lat},${p2.lng}` +
+      `&truck[height]=${heightCm}&truck[width]=260&truck[length]=${lengthCm}&truck[grossWeight]=${grossKg}` +
+      `&return=summary,polyline,tolls&apiKey=${encodeURIComponent(HERE_API_KEY)}`;
+
+    const rData = await fetch(rUrl).then((r) => r.json());
+    const sec = rData?.routes?.[0]?.sections?.[0];
+    if (!sec?.summary?.length) return null;
+
+    let tollsUsd = null;
+    if (TOLLGURU_API_KEY && sec?.polyline) {
+      const tData = await fetch('https://apis.tollguru.com/toll/v2/polyline', {
+        method: 'POST',
+        headers: { 'x-api-key': TOLLGURU_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'here',
+          polyline: sec.polyline,
+          vehicleType: Number(axles) >= 5 ? '5AxlesTruck' : '2AxlesTruck',
+        }),
+      }).then((r) => r.json());
+      const tCost = tData?.route?.costs?.tag ?? tData?.route?.costs?.cash;
+      if (typeof tCost === 'number') tollsUsd = Number(tCost.toFixed(2));
+    }
+
+    return {
+      miles: Math.max(1, Math.round(sec.summary.length / 1609.344)),
+      durationMins: Math.round((sec.summary.duration || 0) / 60),
+      tollsUsd,
+      start: [p1.lat, p1.lng],
+      end: [p2.lat, p2.lng],
+      originLabel: p1.label,
+      destinationLabel: p2.label,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
 async function getGoogleDistanceMiles(origin, destination) {
   const lowerO = String(origin || '').trim().toLowerCase();
   const lowerD = String(destination || '').trim().toLowerCase();
@@ -580,6 +668,12 @@ async function getGoogleDistanceMiles(origin, destination) {
     lowerD.includes('miami')
   ) {
     return 187;
+  }
+
+  // Prefer HERE commercial truck routing first so any US address gets accurate road miles
+  const hereData = await getHereTruckRouteData(origin, destination);
+  if (hereData && typeof hereData.miles === 'number' && hereData.miles > 0) {
+    return hereData.miles;
   }
 
   if (!GOOGLE_MAPS_API_KEY) return null;
@@ -800,6 +894,23 @@ function computeQuote(
   };
 }
 
+// USA Address Autocomplete for users entering any street/city/state/ZIP in the US
+app.get('/api/us-address-suggest', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (!HERE_API_KEY || q.length < 3) return res.json([]);
+    const url = `https://autosuggest.search.hereapi.com/v1/autosuggest?q=${encodeURIComponent(q)}&at=39.8283,-98.5795&in=countryCode:USA&limit=6&apiKey=${encodeURIComponent(HERE_API_KEY)}`;
+    const resp = await fetch(url);
+    const data = await resp.json();
+    const suggestions = (data?.items || [])
+      .filter((item) => item?.address?.label)
+      .map((item) => item.address.label);
+    return res.json(suggestions);
+  } catch (_) {
+    return res.json([]);
+  }
+});
+
 app.post('/api/truck-route', async (req, res) => {
   const { origin = '', destination = '', truckType = '53 ft Dry Van', axles = 5, weightLbs = 40000 } = req.body || {};
   if (!String(origin).trim() || !String(destination).trim()) {
@@ -807,41 +918,10 @@ app.post('/api/truck-route', async (req, res) => {
   }
 
   const weather = await getLiveWeatherForDestination(destination);
-  let miles = null;
-  let tollsUsd = null;
+  const hereData = await getHereTruckRouteData(origin, destination, truckType, weightLbs, axles);
 
-  if (HERE_API_KEY) {
-    try {
-      const gO = await fetch(`https://geocode.search.hereapi.com/v1/geocode?q=${encodeURIComponent(origin + ', USA')}&apiKey=${encodeURIComponent(HERE_API_KEY)}`).then((r) => r.json());
-      const gD = await fetch(`https://geocode.search.hereapi.com/v1/geocode?q=${encodeURIComponent(destination + ', USA')}&apiKey=${encodeURIComponent(HERE_API_KEY)}`).then((r) => r.json());
-      const p1 = gO?.items?.[0]?.position;
-      const p2 = gD?.items?.[0]?.position;
-      if (p1 && p2) {
-        const grossKg = Math.round(Number(weightLbs || 40000) * 0.453592);
-        const rUrl = `https://router.hereapi.com/v8/routes?transportMode=truck&origin=${p1.lat},${p1.lng}&destination=${p2.lat},${p2.lng}&truck[height]=411&truck[width]=260&truck[length]=2200&truck[grossWeight]=${grossKg}&return=summary,polyline,tolls&apiKey=${encodeURIComponent(HERE_API_KEY)}`;
-        const rData = await fetch(rUrl).then((r) => r.json());
-        const sec = rData?.routes?.[0]?.sections?.[0];
-        if (sec?.summary?.length) {
-          miles = Number((sec.summary.length / 1609.344).toFixed(1));
-        }
-        if (TOLLGURU_API_KEY && sec?.polyline) {
-          const tData = await fetch('https://apis.tollguru.com/toll/v2/polyline', {
-            method: 'POST',
-            headers: { 'x-api-key': TOLLGURU_API_KEY, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              source: 'here',
-              polyline: sec.polyline,
-              vehicleType: Number(axles) >= 5 ? '5AxlesTruck' : '2AxlesTruck',
-            }),
-          }).then((r) => r.json());
-          const tCost = tData?.route?.costs?.tag ?? tData?.route?.costs?.cash;
-          if (typeof tCost === 'number') tollsUsd = Number(tCost.toFixed(2));
-        }
-      }
-    } catch (_) {
-      // Fallback below
-    }
-  }
+  let miles = hereData?.miles ?? null;
+  let tollsUsd = hereData?.tollsUsd ?? null;
 
   if (miles === null) {
     const gMiles = await getGoogleDistanceMiles(origin, destination);
@@ -854,9 +934,116 @@ app.post('/api/truck-route', async (req, res) => {
   return res.json({
     miles,
     tollsUsd,
+    durationMins: hereData?.durationMins ?? null,
+    start: hereData?.start ?? null,
+    end: hereData?.end ?? null,
+    originLabel: hereData?.originLabel ?? origin,
+    destinationLabel: hereData?.destinationLabel ?? destination,
     weather,
     truckType,
   });
+});
+
+// Live Driver GPS update endpoint for Broker & Shipper map tracking
+app.post('/api/tracking/update', async (req, res) => {
+  try {
+    const {
+      loadCode = '',
+      lat,
+      lng,
+      trackingCity = '',
+      status = 'ACTIVE',
+      driverRestMode = false,
+    } = req.body || {};
+
+    const cleanCode = String(loadCode || '').trim().toUpperCase();
+    const numLat = Number(lat);
+    const numLng = Number(lng);
+    if (!cleanCode || Number.isNaN(numLat) || Number.isNaN(numLng)) {
+      return res.status(400).json({ error: 'loadCode, lat, and lng are required.' });
+    }
+
+    const load = await findLoadByCodePg(cleanCode);
+    if (!load) {
+      return res.status(404).json({ error: 'Load not found.' });
+    }
+
+    let remainingMiles = load.remainingMiles ?? load.miles;
+    let etaMins = load.etaMins ?? null;
+    const remData = await getHereTruckRouteData(
+      `${numLat},${numLng}`,
+      load.destination,
+      load.equipmentType,
+      load.weightLbs
+    );
+    if (remData) {
+      remainingMiles = remData.miles;
+      etaMins = remData.durationMins;
+    }
+
+    const nowIso = new Date().toISOString();
+    load.driverLocation = [numLat, numLng];
+    load.remainingMiles = remainingMiles;
+    load.etaMins = etaMins;
+    load.lastTrackingUpdate = nowIso;
+    load.driverRestMode = Boolean(driverRestMode);
+    if (String(trackingCity || '').trim()) {
+      load.trackingCity = String(trackingCity).trim();
+    } else {
+      load.trackingCity = `${numLat.toFixed(4)}, ${numLng.toFixed(4)}`;
+    }
+    if (String(status || '').trim()) {
+      load.status = String(status).trim().toUpperCase();
+    }
+
+    await upsertLoadPg(load);
+    liveTrackingCache.set(cleanCode, load);
+
+    return res.json({
+      ok: true,
+      loadCode: cleanCode,
+      driverLocation: load.driverLocation,
+      trackingCity: load.trackingCity,
+      remainingMiles: load.remainingMiles,
+      etaMins: load.etaMins,
+      status: load.status,
+      lastTrackingUpdate: load.lastTrackingUpdate,
+    });
+  } catch (err) {
+    console.error('Tracking update error:', err);
+    return res.status(500).json({ error: 'Failed to update live tracking.' });
+  }
+});
+
+// Live tracking state fetch for Broker / Shipper map view
+app.get('/api/tracking/:code', async (req, res) => {
+  try {
+    const cleanCode = String(req.params.code || '').trim().toUpperCase();
+    const cached = liveTrackingCache.get(cleanCode);
+    const load = cached || (await findLoadByCodePg(cleanCode));
+    if (!load) {
+      return res.status(404).json({ error: 'Load not found.' });
+    }
+    return res.json({
+      loadCode: load.loadCode,
+      origin: load.origin,
+      destination: load.destination,
+      equipmentType: load.equipmentType,
+      status: load.status,
+      miles: load.miles,
+      remainingMiles: load.remainingMiles ?? load.miles,
+      etaMins: load.etaMins ?? null,
+      driverLocation: load.driverLocation || null,
+      trackingCity: load.trackingCity || load.origin,
+      acceptedDriverName: load.acceptedDriverName || '',
+      acceptedDriverCompany: load.acceptedDriverCompany || '',
+      acceptedTruckUnit: load.acceptedTruckUnit || '',
+      lastTrackingUpdate: load.lastTrackingUpdate || null,
+    });
+  } catch (err) {
+    console.error('Tracking fetch error:', err);
+    return res.status(500).json({ error: 'Failed to load live tracking.' });
+  }
 });
 
 app.post('/api/auth/account', async (req, res) => {
@@ -1318,10 +1505,15 @@ app.post('/api/loads', async (req, res) => {
       acceptedDriverPhone: '',
       acceptedTruckUnit: '',
       trackingCity: String(origin).trim(),
+      driverLocation: null,
+      remainingMiles: q.miles,
+      etaMins: null,
+      lastTrackingUpdate: null,
       driverRestMode: false,
     };
 
     await upsertLoadPg(newLoad);
+    liveTrackingCache.set(loadCode, newLoad);
     await insertNotificationPg({
       ownerEmail: normEmail,
       title: `Load ${loadCode} Created`,
@@ -1375,6 +1567,7 @@ app.post('/api/loads/:code/accept', async (req, res) => {
     target.acceptedTruckUnit = String(truckUnit || 'ZV-1023').trim();
 
     await upsertLoadPg(target);
+    liveTrackingCache.set(String(target.loadCode || code).toUpperCase(), target);
 
     if (target.postedByEmail) {
       await insertNotificationPg({
