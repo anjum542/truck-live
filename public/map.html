@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZORVIKO — Free Map + Real Distance</title>
+  <title>ZORVIKO — Live Truck Route &amp; GPS Tracking</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     body {
@@ -13,105 +13,262 @@
       background: #070e1d;
       color: #f8fafc;
     }
-    .box {
-      max-width: 1000px;
+    .wrap {
+      max-width: 1050px;
       margin: 0 auto;
+      display: grid;
+      gap: 14px;
+    }
+    .card {
       background: #0e182d;
       border: 1px solid #23365e;
       border-radius: 14px;
       padding: 16px;
     }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    input, button {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #2d4373;
+      background: #13213e;
+      color: #fff;
+      font-size: 14px;
+    }
+    button {
+      background: #f97316;
+      border: none;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #ea580c; }
+    .btn-green { background: #10b981; }
+    .btn-blue { background: #3b82f6; }
     #map {
-      height: 400px;
+      height: 410px;
       width: 100%;
       border-radius: 10px;
       border: 1px solid #23365e;
+      margin-top: 12px;
     }
     #info {
       margin-top: 10px;
       font-weight: bold;
       color: #34d399;
       font-size: 14px;
+      line-height: 1.6;
+    }
+    .sub {
+      margin-top: 8px;
+      font-size: 13px;
+      color: #94a3b8;
     }
   </style>
 </head>
 <body>
-  <div class="box">
-    <h3 style="margin-top:0;" id="routeTitle">🗺️ ZORVIKO Live Route &amp; Road Distance</h3>
-    <div id="map"></div>
-    <div id="info">Calculating real road distance...</div>
+  <div class="wrap">
+    <!-- Broker / Shipper Live Map -->
+    <div class="card">
+      <h3 style="margin-top:0;" id="routeTitle">🗺️ ZORVIKO Live Truck Route &amp; Tracking</h3>
+      <div class="grid">
+        <input id="loadCodeInput" placeholder="Load Code (e.g. ZV-784562)" />
+        <button onclick="loadAndTrack(document.getElementById('loadCodeInput').value.trim())">
+          Track Load on Map
+        </button>
+      </div>
+      <div id="info">Loading truck route &amp; live tracking...</div>
+      <div id="map"></div>
+    </div>
+
+    <!-- Driver Live GPS Sender -->
+    <div class="card">
+      <h4 style="margin-top:0;">🚛 Driver Live GPS Panel</h4>
+      <div class="grid">
+        <button class="btn-green" onclick="startDriverGPS()">Start Real Phone GPS</button>
+        <button class="btn-blue" onclick="stepTruckForward()">Test: Move Truck Along Route</button>
+      </div>
+      <div id="driverLog" class="sub">Enter or pass a Load Code (e.g. ?code=ZV-784562) to start tracking.</div>
+    </div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const params = new URLSearchParams(window.location.search);
-    const originText = (params.get('origin') || '').trim();
-    const destText = (params.get('destination') || '').trim();
-
-    if (originText && destText) {
-      document.getElementById('routeTitle').textContent = `🗺️ ${originText} → ${destText}`;
-    }
+    const initialCode = (params.get('code') || 'ZV-784562').trim().toUpperCase();
+    document.getElementById('loadCodeInput').value = initialCode;
 
     const map = L.map('map').setView([39.8283, -98.5795], 4);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
 
-    async function geocodePlace(query) {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
-      const res = await fetch(url, { headers: { 'Accept-Language': 'en' } });
-      const rows = await res.json();
-      if (Array.isArray(rows) && rows.length > 0) {
-        return [parseFloat(rows[0].lat), parseFloat(rows[0].lon)];
+    const truckIcon = L.divIcon({
+      html: '<div style="font-size:26px; line-height:1;">🚚</div>',
+      className: '',
+      iconSize: [28, 28],
+      iconAnchor: [14, 14]
+    });
+
+    let startMarker = null;
+    let endMarker = null;
+    let truckMarker = null;
+    let routeLine = null;
+    let routePoints = [];
+    let stepIdx = 0;
+    let pollInterval = null;
+    let currentCode = initialCode;
+
+    function buildIntermediatePoints(start, end, count = 12) {
+      const pts = [];
+      for (let i = 0; i <= count; i++) {
+        const t = i / count;
+        pts.push([
+          start[0] + (end[0] - start[0]) * t,
+          start[1] + (end[1] - start[1]) * t
+        ]);
       }
-      return null;
+      return pts;
     }
 
-    (async () => {
-      let start = [
-        parseFloat(params.get('sLat')) || 40.7128,
-        parseFloat(params.get('sLng')) || -74.0060
-      ];
-      let end = [
-        parseFloat(params.get('eLat')) || 40.0583,
-        parseFloat(params.get('eLng')) || -74.4057
-      ];
-
-      if (originText && destText) {
-        const [gStart, gEnd] = await Promise.all([
-          geocodePlace(originText),
-          geocodePlace(destText)
-        ]);
-        if (gStart) start = gStart;
-        if (gEnd) end = gEnd;
+    async function drawRouteAndMarkers(trackData) {
+      const origin = trackData.origin || '';
+      const destination = trackData.destination || '';
+      if (origin && destination) {
+        document.getElementById('routeTitle').textContent =
+          `🗺️ ${trackData.loadCode}: ${origin} → ${destination}`;
       }
 
-      L.marker(start).addTo(map).bindPopup(originText || 'Pickup / Start').openPopup();
-      L.marker(end).addTo(map).bindPopup(destText || 'Delivery / Destination');
+      const rRes = await fetch('/api/truck-route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          origin,
+          destination,
+          truckType: trackData.equipmentType || '53 ft Dry Van'
+        })
+      });
+      const rData = await rRes.json();
 
-      const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${start[1]},${start[0]};${end[1]},${end[0]}?overview=full&geometries=geojson`;
-      const res = await fetch(osrmUrl);
-      const data = await res.json();
+      if (startMarker) map.removeLayer(startMarker);
+      if (endMarker) map.removeLayer(endMarker);
+      if (routeLine) map.removeLayer(routeLine);
 
-      if (!data.routes || !data.routes.length) {
-        document.getElementById('info').innerText = 'Route could not be calculated.';
+      if (Array.isArray(rData.start) && Array.isArray(rData.end)) {
+        startMarker = L.marker(rData.start).addTo(map).bindPopup(`Pickup: ${origin}`);
+        endMarker = L.marker(rData.end).addTo(map).bindPopup(`Delivery: ${destination}`);
+        routePoints = buildIntermediatePoints(rData.start, rData.end, 14);
+        routeLine = L.polyline(routePoints, { color: '#f97316', weight: 5 }).addTo(map);
+        map.fitBounds(routeLine.getBounds(), { padding: [24, 24] });
+
+        const initialTruckPos = trackData.driverLocation || rData.start;
+        if (truckMarker) map.removeLayer(truckMarker);
+        truckMarker = L.marker(initialTruckPos, { icon: truckIcon })
+          .addTo(map)
+          .bindPopup(`Truck: ${trackData.acceptedTruckUnit || 'Assigned'} (${trackData.status})`);
+      }
+    }
+
+    async function refreshLiveTracking(code) {
+      const res = await fetch(`/api/tracking/${encodeURIComponent(code)}`);
+      if (!res.ok) {
+        document.getElementById('info').innerText = `Load ${code} not found.`;
+        return null;
+      }
+      const d = await res.json();
+      const remMiles = d.remainingMiles ?? d.miles ?? 'N/A';
+      const etaText = d.etaMins != null ? `${d.etaMins} mins` : 'N/A';
+      const driverText = d.acceptedDriverName
+        ? `${d.acceptedDriverName} (${d.acceptedTruckUnit || 'Unit'})`
+        : 'Pending Assignment';
+
+      document.getElementById('info').innerHTML =
+        `Status: <b>${d.status}</b> | Total: <b>${d.miles} mi</b> | Remaining: <b>${remMiles} mi</b> | ETA: <b>${etaText}</b><br>` +
+        `Current Location: <b>${d.trackingCity || d.origin}</b> | Driver: <b>${driverText}</b>`;
+
+      if (Array.isArray(d.driverLocation) && d.driverLocation.length === 2) {
+        if (!truckMarker) {
+          truckMarker = L.marker(d.driverLocation, { icon: truckIcon }).addTo(map);
+        } else {
+          truckMarker.setLatLng(d.driverLocation);
+        }
+      }
+      return d;
+    }
+
+    async function loadAndTrack(code) {
+      if (!code) return;
+      currentCode = code.toUpperCase();
+      stepIdx = 0;
+      const d = await refreshLiveTracking(currentCode);
+      if (d) {
+        await drawRouteAndMarkers(d);
+      }
+      if (pollInterval) clearInterval(pollInterval);
+      pollInterval = setInterval(() => refreshLiveTracking(currentCode), 5000);
+    }
+
+    function startDriverGPS() {
+      if (!navigator.geolocation) {
+        alert('Geolocation is not supported on this browser.');
         return;
       }
+      document.getElementById('driverLog').innerText = `Sending live GPS for ${currentCode}...`;
+      navigator.geolocation.watchPosition(
+        async (pos) => {
+          const { latitude, longitude } = pos.coords;
+          await fetch('/api/tracking/update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              loadCode: currentCode,
+              lat: latitude,
+              lng: longitude,
+              status: 'ACTIVE'
+            })
+          });
+          document.getElementById('driverLog').innerText =
+            `Live GPS sent for ${currentCode}: ${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+          await refreshLiveTracking(currentCode);
+        },
+        (err) => {
+          document.getElementById('driverLog').innerText = `GPS error: ${err.message}`;
+        },
+        { enableHighAccuracy: true }
+      );
+    }
 
-      const route = data.routes[0];
-      const miles = (route.distance / 1609.344).toFixed(1);
-      const km = (route.distance / 1000).toFixed(1);
-      const mins = Math.round(route.duration / 60);
+    async function stepTruckForward() {
+      if (!routePoints.length) {
+        await loadAndTrack(currentCode);
+      }
+      if (!routePoints.length) return;
 
-      document.getElementById('info').innerText =
-        `Real Road Distance: ${miles} mi (${km} km) | Approx Time: ${mins} mins`;
+      stepIdx = Math.min(stepIdx + 1, routePoints.length - 1);
+      const [lat, lng] = routePoints[stepIdx];
+      const nextStatus = stepIdx === routePoints.length - 1 ? 'DELIVERED' : 'ACTIVE';
 
-      const coords = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-      const line = L.polyline(coords, { color: '#f97316', weight: 5 }).addTo(map);
-      map.fitBounds(line.getBounds(), { padding: [24, 24] });
-    })().catch(() => {
-      document.getElementById('info').innerText = 'Could not load map route right now.';
-    });
+      await fetch('/api/tracking/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          loadCode: currentCode,
+          lat,
+          lng,
+          status: nextStatus
+        })
+      });
+
+      document.getElementById('driverLog').innerText =
+        `Step ${stepIdx}/${routePoints.length - 1} sent (${lat.toFixed(4)}, ${lng.toFixed(4)}) • Status: ${nextStatus}`;
+      await refreshLiveTracking(currentCode);
+    }
+
+    loadAndTrack(initialCode);
   </script>
 </body>
 </html>
