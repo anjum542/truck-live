@@ -5,9 +5,8 @@ const { Pool } = require('pg');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const VALHALLA_URL = process.env.VALHALLA_URL || 'http://localhost:8002/route';
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || '';
-const HERE_API_KEY = process.env.HERE_API_KEY || '';
-const TOLLGURU_API_KEY = process.env.TOLLGURU_API_KEY || '';
 const OPENWEATHER_API_KEY = process.env.OPENWEATHER_API_KEY || process.env.WEATHER_API_KEY || '';
 
 const pool = new Pool({
@@ -409,6 +408,16 @@ const truckSizes = [
   '53 ft Refrigerated (Reefer)',
 ];
 
+// USA ٹرکوں کے معیاری پروفائلز (صرف Valhalla Truck Routing کے لیے)
+const USA_TRUCK_PRESETS = {
+  'Box Truck (26 ft)': { heightFt: 12.5, widthFt: 8.0, lengthFt: 26, emptyWeightLbs: 13000, maxWeightLbs: 26000, axleCount: 2 },
+  'Heavy Equipment': { heightFt: 14.5, widthFt: 10.5, lengthFt: 65, emptyWeightLbs: 45000, maxWeightLbs: 120000, axleCount: 7 },
+  '48 ft Flatbed': { heightFt: 13.6, widthFt: 8.5, lengthFt: 48, emptyWeightLbs: 32000, maxWeightLbs: 80000, axleCount: 5 },
+  'Step Deck': { heightFt: 13.6, widthFt: 8.5, lengthFt: 53, emptyWeightLbs: 33000, maxWeightLbs: 80000, axleCount: 5 },
+  '53 ft Dry Van': { heightFt: 13.6, widthFt: 8.5, lengthFt: 53, emptyWeightLbs: 35000, maxWeightLbs: 80000, axleCount: 5 },
+  '53 ft Refrigerated (Reefer)': { heightFt: 13.6, widthFt: 8.5, lengthFt: 53, emptyWeightLbs: 38000, maxWeightLbs: 80000, axleCount: 5 },
+};
+
 const equipmentMultipliers = {
   'Box Truck (26 ft)': { basePerMile: 1.55, backhaulBoost: 1.0, label: 'Box Truck (26 ft)' },
   'Heavy Equipment': { basePerMile: 2.75, backhaulBoost: 1.12, label: 'Heavy Equipment' },
@@ -579,6 +588,10 @@ function estimateTollsUsd(origin, destination, miles) {
   return Number((Number(miles || 0) * ratePerMile).toFixed(2));
 }
 
+// کوآرڈینیٹس کی میموری کیشے تاکہ بار بار یکساں پتے تلاش نہ کرنے پڑیں
+const geocodeCache = new Map();
+
+// مفت OpenStreetMap Nominatim کے ذریعے USA پتے سے Lat/Lon نکالنا (بغیر HERE API کے)
 async function geocodeUsPoint(placeOrCoords) {
   if (Array.isArray(placeOrCoords) && placeOrCoords.length === 2) {
     return { lat: Number(placeOrCoords[0]), lng: Number(placeOrCoords[1]), label: `${placeOrCoords[0]}, ${placeOrCoords[1]}` };
@@ -588,26 +601,48 @@ async function geocodeUsPoint(placeOrCoords) {
   if (coordMatch) {
     return { lat: Number(coordMatch[1]), lng: Number(coordMatch[2]), label: str };
   }
-  if (!HERE_API_KEY) return null;
 
-  const q = str.toLowerCase().includes('usa') || str.toLowerCase().includes('united states')
-    ? str
-    : `${str}, USA`;
-  const url = `https://geocode.search.hereapi.com/v1/geocode?q=${encodeURIComponent(q)}&in=countryCode:USA&limit=1&apiKey=${encodeURIComponent(HERE_API_KEY)}`;
-  const resp = await fetch(url);
-  const data = await resp.json();
-  const item = data?.items?.[0];
-  if (!item?.position) return null;
-  return {
-    lat: item.position.lat,
-    lng: item.position.lng,
-    label: item.address?.label || str,
-  };
+  const cacheKey = str.toLowerCase();
+  if (geocodeCache.has(cacheKey)) {
+    return geocodeCache.get(cacheKey);
+  }
+
+  try {
+    const q = str.toLowerCase().includes('usa') || str.toLowerCase().includes('united states')
+      ? str
+      : `${str}, USA`;
+    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=us&format=json&limit=1`;
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent': 'ZorvikoTruckRouting/1.0 (dispatch@zorviko.local)',
+        'Accept-Language': 'en',
+      },
+    });
+    if (resp.ok) {
+      const items = await resp.json();
+      if (Array.isArray(items) && items[0]?.lat && items[0]?.lon) {
+        const result = {
+          lat: Number(items[0].lat),
+          lng: Number(items[0].lon),
+          label: items[0].display_name || str,
+        };
+        geocodeCache.set(cacheKey, result);
+        return result;
+      }
+    }
+  } catch (_) {
+    // Fallback to built-in city/state coordinates
+  }
+
+  const fallback = resolveCoords(str);
+  if (fallback) {
+    return { lat: fallback[0], lng: fallback[1], label: str };
+  }
+  return null;
 }
 
-// Accurate USA commercial truck distance using HERE Truck Routing (low-bridge & weight aware)
-async function getHereTruckRouteData(origin, destination, truckType = '53 ft Dry Van', weightLbs = 40000, axles = 5) {
-  if (!HERE_API_KEY) return null;
+// صرف Valhalla سرور سے ٹرک کے سائز اور لوڈ کے حساب سے راستہ اور فاصلہ نکالنا
+async function getValhallaTruckRouteData(origin, destination, truckType = '53 ft Dry Van', weightLbs = 40000, axles = 5, options = {}) {
   try {
     const [p1, p2] = await Promise.all([
       geocodeUsPoint(origin),
@@ -615,45 +650,61 @@ async function getHereTruckRouteData(origin, destination, truckType = '53 ft Dry
     ]);
     if (!p1 || !p2) return null;
 
-    const isBox = String(truckType).toLowerCase().includes('box');
-    const heightCm = isBox ? 381 : 411; // 12'6" box truck vs 13'6" semi
-    const lengthCm = isBox ? 1090 : 2200;
-    const grossKg = Math.round(Number(weightLbs || 40000) * 0.453592);
+    const preset = USA_TRUCK_PRESETS[truckType] || USA_TRUCK_PRESETS['53 ft Dry Van'];
+    const heightFt = options.customHeightFt ? Number(options.customHeightFt) : preset.heightFt;
+    const widthFt = options.customWidthFt ? Number(options.customWidthFt) : preset.widthFt;
+    const lengthFt = options.customLengthFt ? Number(options.customLengthFt) : preset.lengthFt;
+    const grossWeightLbs = Number(weightLbs || 40000) > preset.emptyWeightLbs
+      ? Number(weightLbs)
+      : preset.emptyWeightLbs + Number(weightLbs || 0);
+    const axleCount = Number(axles) || preset.axleCount || 5;
+    const axleLoadLbs = grossWeightLbs / axleCount;
 
-    const rUrl =
-      `https://router.hereapi.com/v8/routes?transportMode=truck` +
-      `&origin=${p1.lat},${p1.lng}` +
-      `&destination=${p2.lat},${p2.lng}` +
-      `&truck[height]=${heightCm}&truck[width]=260&truck[length]=${lengthCm}&truck[grossWeight]=${grossKg}` +
-      `&return=summary,polyline,tolls&apiKey=${encodeURIComponent(HERE_API_KEY)}`;
+    const payload = {
+      locations: [
+        { lat: Number(p1.lat), lon: Number(p1.lng) },
+        { lat: Number(p2.lat), lon: Number(p2.lng) },
+      ],
+      costing: 'truck',
+      costing_options: {
+        truck: {
+          height: Number((heightFt * 0.3048).toFixed(2)),
+          width: Number((widthFt * 0.3048).toFixed(2)),
+          length: Number((lengthFt * 0.3048).toFixed(2)),
+          weight: Number((grossWeightLbs * 0.000453592).toFixed(2)),
+          axle_load: Number((axleLoadLbs * 0.000453592).toFixed(2)),
+          hazmat: Boolean(options.isHazmat),
+        },
+      },
+      units: 'miles',
+    };
 
-    const rData = await fetch(rUrl).then((r) => r.json());
-    const sec = rData?.routes?.[0]?.sections?.[0];
-    if (!sec?.summary?.length) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const resp = await fetch(VALHALLA_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
 
-    let tollsUsd = null;
-    if (TOLLGURU_API_KEY && sec?.polyline) {
-      const tData = await fetch('https://apis.tollguru.com/toll/v2/polyline', {
-        method: 'POST',
-        headers: { 'x-api-key': TOLLGURU_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          source: 'here',
-          polyline: sec.polyline,
-          vehicleType: Number(axles) >= 5 ? '5AxlesTruck' : '2AxlesTruck',
-        }),
-      }).then((r) => r.json());
-      const tCost = tData?.route?.costs?.tag ?? tData?.route?.costs?.cash;
-      if (typeof tCost === 'number') tollsUsd = Number(tCost.toFixed(2));
-    }
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const summary = data?.trip?.summary;
+    if (!summary || typeof summary.length !== 'number' || summary.length <= 0) return null;
 
+    const miles = Math.max(1, Math.round(summary.length));
     return {
-      miles: Math.max(1, Math.round(sec.summary.length / 1609.344)),
-      durationMins: Math.round((sec.summary.duration || 0) / 60),
-      tollsUsd,
+      source: 'valhalla',
+      miles,
+      durationMins: Math.round((summary.time || 0) / 60),
+      tollsUsd: estimateTollsUsd(origin, destination, miles),
       start: [p1.lat, p1.lng],
       end: [p2.lat, p2.lng],
       originLabel: p1.label,
       destinationLabel: p2.label,
+      shape: data?.trip?.legs?.[0]?.shape || null,
     };
   } catch (_) {
     return null;
@@ -670,10 +721,10 @@ async function getGoogleDistanceMiles(origin, destination) {
     return 187;
   }
 
-  // Prefer HERE commercial truck routing first so any US address gets accurate road miles
-  const hereData = await getHereTruckRouteData(origin, destination);
-  if (hereData && typeof hereData.miles === 'number' && hereData.miles > 0) {
-    return hereData.miles;
+  // صرف Valhalla ٹرک روٹنگ استعمال کریں
+  const valhallaData = await getValhallaTruckRouteData(origin, destination);
+  if (valhallaData && typeof valhallaData.miles === 'number' && valhallaData.miles > 0) {
+    return valhallaData.miles;
   }
 
   if (!GOOGLE_MAPS_API_KEY) return null;
@@ -894,17 +945,70 @@ function computeQuote(
   };
 }
 
-// USA Address Autocomplete for users entering any street/city/state/ZIP in the US
+// صرف Valhalla ٹرک روٹنگ کے ذریعے فاصلہ اور وقت نکالنے کا روٹ (index.html سے کال کرنے کے لیے)
+app.post('/api/valhalla-truck-distance', async (req, res) => {
+  try {
+    const {
+      origin = '',
+      destination = '',
+      truckType = '53 ft Dry Van',
+      cargoWeightLbs = 0,
+      customHeightFt = '',
+      isHazmat = false,
+    } = req.body || {};
+
+    if (!String(origin).trim() || !String(destination).trim()) {
+      return res.status(400).json({ success: false, message: 'Origin اور Destination درکار ہیں۔' });
+    }
+
+    const preset = USA_TRUCK_PRESETS[truckType] || USA_TRUCK_PRESETS['53 ft Dry Van'];
+    const totalWeightLbs = preset.emptyWeightLbs + Number(cargoWeightLbs || 0);
+
+    const routeData = await getValhallaTruckRouteData(
+      origin,
+      destination,
+      truckType,
+      totalWeightLbs,
+      preset.axleCount,
+      { customHeightFt, isHazmat }
+    );
+
+    const miles = routeData?.miles || estimateMiles(origin, destination);
+    const durationHours = routeData?.durationMins
+      ? Number((routeData.durationMins / 60).toFixed(2))
+      : Number((miles / 55).toFixed(2));
+
+    return res.json({
+      success: true,
+      source: routeData?.source || 'estimate',
+      truckName: truckType,
+      distanceMiles: miles,
+      durationHours,
+      totalWeightLbs,
+      warning: totalWeightLbs > preset.maxWeightLbs
+        ? `خبردار: کل وزن (${totalWeightLbs} lbs) قانونی حد (${preset.maxWeightLbs} lbs) سے زیادہ ہے!`
+        : 'وزن قانونی حد کے اندر ہے',
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: 'فاصلہ نکالنے میں مسئلہ آیا: ' + err.message });
+  }
+});
+
+// USA Address Autocomplete (OpenStreetMap Photon / Nominatim پر مبنی)
 app.get('/api/us-address-suggest', async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
-    if (!HERE_API_KEY || q.length < 3) return res.json([]);
-    const url = `https://autosuggest.search.hereapi.com/v1/autosuggest?q=${encodeURIComponent(q)}&at=39.8283,-98.5795&in=countryCode:USA&limit=6&apiKey=${encodeURIComponent(HERE_API_KEY)}`;
+    if (q.length < 3) return res.json([]);
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=39.8283&lon=-98.5795&limit=6`;
     const resp = await fetch(url);
     const data = await resp.json();
-    const suggestions = (data?.items || [])
-      .filter((item) => item?.address?.label)
-      .map((item) => item.address.label);
+    const suggestions = (data?.features || [])
+      .filter((f) => f?.properties?.countrycode === 'US')
+      .map((f) => {
+        const p = f.properties;
+        return [p.name, p.street, p.city, p.state, p.postcode].filter(Boolean).join(', ');
+      })
+      .filter(Boolean);
     return res.json(suggestions);
   } catch (_) {
     return res.json([]);
@@ -918,10 +1022,10 @@ app.post('/api/truck-route', async (req, res) => {
   }
 
   const weather = await getLiveWeatherForDestination(destination);
-  const hereData = await getHereTruckRouteData(origin, destination, truckType, weightLbs, axles);
+  const valhallaData = await getValhallaTruckRouteData(origin, destination, truckType, weightLbs, axles);
 
-  let miles = hereData?.miles ?? null;
-  let tollsUsd = hereData?.tollsUsd ?? null;
+  let miles = valhallaData?.miles ?? null;
+  let tollsUsd = valhallaData?.tollsUsd ?? null;
 
   if (miles === null) {
     const gMiles = await getGoogleDistanceMiles(origin, destination);
@@ -934,17 +1038,17 @@ app.post('/api/truck-route', async (req, res) => {
   return res.json({
     miles,
     tollsUsd,
-    durationMins: hereData?.durationMins ?? null,
-    start: hereData?.start ?? null,
-    end: hereData?.end ?? null,
-    originLabel: hereData?.originLabel ?? origin,
-    destinationLabel: hereData?.destinationLabel ?? destination,
+    durationMins: valhallaData?.durationMins ?? null,
+    start: valhallaData?.start ?? null,
+    end: valhallaData?.end ?? null,
+    originLabel: valhallaData?.originLabel ?? origin,
+    destinationLabel: valhallaData?.destinationLabel ?? destination,
     weather,
     truckType,
   });
 });
 
-// Live Driver GPS update endpoint for Broker & Shipper map tracking
+// Live Driver GPS update endpoint for Broker & Shipper map tracking (Valhalla پر مبنی)
 app.post('/api/tracking/update', async (req, res) => {
   try {
     const {
@@ -970,7 +1074,7 @@ app.post('/api/tracking/update', async (req, res) => {
 
     let remainingMiles = load.remainingMiles ?? load.miles;
     let etaMins = load.etaMins ?? null;
-    const remData = await getHereTruckRouteData(
+    const remData = await getValhallaTruckRouteData(
       `${numLat},${numLng}`,
       load.destination,
       load.equipmentType,
