@@ -463,11 +463,11 @@
               <div class="grid-2">
                 <div>
                   <label class="field-label" for="loadOrigin">Pickup Full Address / City / ZIP</label>
-                  <input id="loadOrigin" placeholder="Pickup Address (e.g. Chicago, IL 60601)" onchange="runSmartRouteAndWeather()" oninput="previewQuote()" required />
+                  <input id="loadOrigin" placeholder="Pickup Address (e.g. 2450 E Olympic Blvd, Los Angeles, CA 90021)" onchange="onAddressChange()" oninput="onAddressChange()" required />
                 </div>
                 <div>
                   <label class="field-label" for="loadDest">Delivery Full Address / City / ZIP</label>
-                  <input id="loadDest" placeholder="Delivery Address (e.g. Denver, CO 80202)" onchange="runSmartRouteAndWeather()" oninput="previewQuote()" required />
+                  <input id="loadDest" placeholder="Delivery Address (e.g. 4120 S Buckner Blvd, Dallas, TX 75227)" onchange="onAddressChange()" oninput="onAddressChange()" required />
                 </div>
               </div>
               <div class="grid-2">
@@ -498,7 +498,7 @@
                 <div class="grid-3">
                   <div>
                     <label class="field-label" for="zvRouteMiles">Truck Route Miles (Auto / Override)</label>
-                    <input id="zvRouteMiles" type="number" min="1" step="1" placeholder="Auto calculated" oninput="previewQuote()" />
+                    <input id="zvRouteMiles" type="number" min="1" step="0.1" placeholder="Auto calculated" oninput="previewQuote()" />
                   </div>
                   <div>
                     <label class="field-label" for="zvTollsUsd">Route Tolls ($)</label>
@@ -660,6 +660,7 @@
     let truckSizesList = [];
     let acceptBellEnabled = true;
     let lastAcceptedBannerText = '';
+    let routeDebounceTimer = null;
 
     const DEFAULT_TRUCK_OPTIONS = [
       'Sprinter / Cargo Van',
@@ -731,6 +732,22 @@
 
     function showsCommission() {
       return activePortal === 'SHIPPER' || activePortal === 'BROKER';
+    }
+
+    function onAddressChange() {
+      // جب بھی ایڈریس بدلے تو پرانا miles صاف کر دیں تاکہ نیا ایڈریس دوبارہ ناپا جائے
+      const milesEl = document.getElementById('zvRouteMiles');
+      if (milesEl) milesEl.value = '';
+      previewQuote();
+
+      clearTimeout(routeDebounceTimer);
+      routeDebounceTimer = setTimeout(() => {
+        const origin = document.getElementById('loadOrigin').value.trim();
+        const destination = document.getElementById('loadDest').value.trim();
+        if (origin.length >= 3 && destination.length >= 3) {
+          runSmartRouteAndWeather();
+        }
+      }, 450);
     }
 
     function ensureEquipmentOptionsPopulated() {
@@ -888,6 +905,7 @@
           hintEl.textContent = `Manual selection: ${equipVal} (fits ${weightVal.toLocaleString()} lbs).`;
         }
       }
+      document.getElementById('zvRouteMiles').value = '';
       runSmartRouteAndWeather();
       previewQuote();
     }
@@ -1087,7 +1105,7 @@
         });
         if (resp.ok) {
           const data = await resp.json();
-          if (data.miles) document.getElementById('zvRouteMiles').value = Math.round(data.miles);
+          if (data.miles) document.getElementById('zvRouteMiles').value = data.miles;
           if (typeof data.tollsUsd === 'number') document.getElementById('zvTollsUsd').value = data.tollsUsd.toFixed(2);
           if (data.weather && data.weather.code) {
             const wSel = document.getElementById('zvWeatherState');
@@ -1578,10 +1596,11 @@
         return;
       }
 
+      const manualMiles = document.getElementById('zvRouteMiles').value;
       const localQ = computeLocalSmartQuote({
         origin,
         destination,
-        milesInput: document.getElementById('zvRouteMiles').value,
+        milesInput: manualMiles,
         tollsInput: document.getElementById('zvTollsUsd').value,
         dieselInput: document.getElementById('zvDieselPrice').value,
         cargoItem: document.getElementById('loadCargo').value,
@@ -1607,7 +1626,8 @@
             equipmentType: equipVal,
             loadMode: document.getElementById('loadMode').value || 'Full Load',
             dieselPrice: localQ.dieselPrice,
-            miles: localQ.miles,
+            miles: manualMiles ? Number(manualMiles) : null,
+            recalculateDistance: !manualMiles,
             tollsUsd: localQ.tollsUsd,
             weatherCode: document.getElementById('zvWeatherState').value,
             backhaulState: document.getElementById('zvBackhaulState').value,
@@ -1663,10 +1683,11 @@
         return;
       }
 
+      const manualMiles = document.getElementById('zvRouteMiles').value;
       const smartQuote = computeLocalSmartQuote({
         origin,
         destination,
-        milesInput: document.getElementById('zvRouteMiles').value,
+        milesInput: manualMiles,
         tollsInput: document.getElementById('zvTollsUsd').value,
         dieselInput: document.getElementById('zvDieselPrice').value,
         cargoItem,
@@ -1692,7 +1713,8 @@
         weightLbs: weightVal,
         equipmentType: equipVal,
         loadMode: document.getElementById('loadMode').value,
-        miles: smartQuote.miles,
+        miles: manualMiles ? Number(manualMiles) : null,
+        recalculateDistance: !manualMiles,
         tollsUsd: smartQuote.tollsUsd,
         dieselPrice: smartQuote.dieselPrice,
         weatherCondition: smartQuote.weatherLabel,
@@ -1726,6 +1748,7 @@
       const fallbackCode = `ZV-${Date.now().toString().slice(-5)}`;
       allLoads.unshift({
         ...payload,
+        miles: smartQuote.miles,
         loadCode: fallbackCode,
         status: 'NEW',
       });
