@@ -6,6 +6,7 @@ const { Pool } = require('pg');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const VALHALLA_URL = process.env.VALHALLA_URL || 'http://localhost:8002/route';
+const OSRM_URL = process.env.OSRM_URL || 'https://router.project-osrm.org/route/v1/driving';
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY || '';
 const OPENWEATHER_API_KEY = process.env.OPENWEATHER_API_KEY || process.env.WEATHER_API_KEY || '';
 
@@ -408,7 +409,6 @@ const truckSizes = [
   '53 ft Refrigerated (Reefer)',
 ];
 
-// USA ٹرکوں کے معیاری پروفائلز (صرف Valhalla Truck Routing کے لیے)
 const USA_TRUCK_PRESETS = {
   'Box Truck (26 ft)': { heightFt: 12.5, widthFt: 8.0, lengthFt: 26, emptyWeightLbs: 13000, maxWeightLbs: 26000, axleCount: 2 },
   'Heavy Equipment': { heightFt: 14.5, widthFt: 10.5, lengthFt: 65, emptyWeightLbs: 45000, maxWeightLbs: 120000, axleCount: 7 },
@@ -588,30 +588,39 @@ function estimateTollsUsd(origin, destination, miles) {
   return Number((Number(miles || 0) * ratePerMile).toFixed(2));
 }
 
-// کوآرڈینیٹس کی میموری کیشے تاکہ بار بار یکساں پتے تلاش نہ کرنے پڑیں
 const geocodeCache = new Map();
 
-// مفت OpenStreetMap Nominatim کے ذریعے USA پتے سے Lat/Lon نکالنا (بغیر HERE API کے)
+// مکمل اسٹریٹ ایڈریس یا زپ کوڈ سے Lat/Lon نکالنا
 async function geocodeUsPoint(placeOrCoords) {
   if (Array.isArray(placeOrCoords) && placeOrCoords.length === 2) {
-    return { lat: Number(placeOrCoords[0]), lng: Number(placeOrCoords[1]), label: `${placeOrCoords[0]}, ${placeOrCoords[1]}` };
+    return {
+      lat: Number(placeOrCoords[0]),
+      lng: Number(placeOrCoords[1]),
+      label: `${placeOrCoords[0]}, ${placeOrCoords[1]}`,
+      exact: true,
+    };
   }
   const str = String(placeOrCoords || '').trim();
+  if (!str) return null;
+
   const coordMatch = str.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
   if (coordMatch) {
-    return { lat: Number(coordMatch[1]), lng: Number(coordMatch[2]), label: str };
+    return {
+      lat: Number(coordMatch[1]),
+      lng: Number(coordMatch[2]),
+      label: str,
+      exact: true,
+    };
   }
 
-  const cacheKey = str.toLowerCase();
+  const cacheKey = str.toLowerCase().replace(/\s+/g, ' ');
   if (geocodeCache.has(cacheKey)) {
     return geocodeCache.get(cacheKey);
   }
 
   try {
-    const q = str.toLowerCase().includes('usa') || str.toLowerCase().includes('united states')
-      ? str
-      : `${str}, USA`;
-    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=us&format=json&limit=1`;
+    const q = /usa|united states/i.test(str) ? str : `${str}, USA`;
+    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=us&addressdetails=1&format=json&limit=1`;
     const resp = await fetch(url, {
       headers: {
         'User-Agent': 'ZorvikoTruckRouting/1.0 (dispatch@zorviko.local)',
@@ -625,6 +634,7 @@ async function geocodeUsPoint(placeOrCoords) {
           lat: Number(items[0].lat),
           lng: Number(items[0].lon),
           label: items[0].display_name || str,
+          exact: true,
         };
         geocodeCache.set(cacheKey, result);
         return result;
@@ -636,12 +646,35 @@ async function geocodeUsPoint(placeOrCoords) {
 
   const fallback = resolveCoords(str);
   if (fallback) {
-    return { lat: fallback[0], lng: fallback[1], label: str };
+    return { lat: fallback[0], lng: fallback[1], label: str, exact: false };
   }
   return null;
 }
 
-// صرف Valhalla سرور سے ٹرک کے سائز اور لوڈ کے حساب سے راستہ اور فاصلہ نکالنا
+// OSRM روٹنگ fallback اگر Valhalla چل نہ رہا ہو
+async function getOsrmRouteData(p1, p2) {
+  try {
+    const url = `${OSRM_URL}/${p1.lng},${p1.lat};${p2.lng},${p2.lat}?overview=false`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const resp = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const route = data?.routes?.[0];
+    if (!route || typeof route.distance !== 'number' || route.distance <= 0) return null;
+    const miles = Math.max(1, Number((route.distance / 1609.344).toFixed(1)));
+    return {
+      source: 'osrm',
+      miles,
+      durationMins: Math.round((route.duration || 0) / 60),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+// مکمل ایڈریس / زپ کوڈ سے ٹرک روٹ اور فاصلہ نکالنا
 async function getValhallaTruckRouteData(origin, destination, truckType = '53 ft Dry Van', weightLbs = 40000, axles = 5, options = {}) {
   try {
     const [p1, p2] = await Promise.all([
@@ -689,56 +722,65 @@ async function getValhallaTruckRouteData(origin, destination, truckType = '53 ft
     });
     clearTimeout(timer);
 
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    const summary = data?.trip?.summary;
-    if (!summary || typeof summary.length !== 'number' || summary.length <= 0) return null;
+    if (resp.ok) {
+      const data = await resp.json();
+      const summary = data?.trip?.summary;
+      if (summary && typeof summary.length === 'number' && summary.length > 0) {
+        const miles = Math.max(1, Number(summary.length.toFixed(1)));
+        return {
+          source: 'valhalla',
+          miles,
+          durationMins: Math.round((summary.time || 0) / 60),
+          tollsUsd: estimateTollsUsd(origin, destination, miles),
+          start: [p1.lat, p1.lng],
+          end: [p2.lat, p2.lng],
+          originLabel: p1.label,
+          destinationLabel: p2.label,
+          shape: data?.trip?.legs?.[0]?.shape || null,
+        };
+      }
+    }
 
-    const miles = Math.max(1, Math.round(summary.length));
-    return {
-      source: 'valhalla',
-      miles,
-      durationMins: Math.round((summary.time || 0) / 60),
-      tollsUsd: estimateTollsUsd(origin, destination, miles),
-      start: [p1.lat, p1.lng],
-      end: [p2.lat, p2.lng],
-      originLabel: p1.label,
-      destinationLabel: p2.label,
-      shape: data?.trip?.legs?.[0]?.shape || null,
-    };
+    // اگر Valhalla دستیاب نہ ہو تو OSRM سے مکمل کوآرڈینیٹس پر فاصلہ نکالیں
+    const osrmData = await getOsrmRouteData(p1, p2);
+    if (osrmData) {
+      return {
+        ...osrmData,
+        tollsUsd: estimateTollsUsd(origin, destination, osrmData.miles),
+        start: [p1.lat, p1.lng],
+        end: [p2.lat, p2.lng],
+        originLabel: p1.label,
+        destinationLabel: p2.label,
+        shape: null,
+      };
+    }
+
+    return null;
   } catch (_) {
     return null;
   }
 }
 
 async function getGoogleDistanceMiles(origin, destination) {
-  const lowerO = String(origin || '').trim().toLowerCase();
-  const lowerD = String(destination || '').trim().toLowerCase();
-  if (
-    (lowerO.includes('florida') || lowerO === 'fl' || lowerO.includes(', fl')) &&
-    lowerD.includes('miami')
-  ) {
-    return 187;
-  }
-
-  // صرف Valhalla ٹرک روٹنگ استعمال کریں
-  const valhallaData = await getValhallaTruckRouteData(origin, destination);
-  if (valhallaData && typeof valhallaData.miles === 'number' && valhallaData.miles > 0) {
-    return valhallaData.miles;
-  }
-
-  if (!GOOGLE_MAPS_API_KEY) return null;
-  try {
-    const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${encodeURIComponent(origin)}&destinations=${encodeURIComponent(destination)}&units=imperial&key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}`;
-    const resp = await fetch(url);
-    const data = await resp.json();
-    const meters = data?.rows?.[0]?.elements?.[0]?.distance?.value;
-    if (typeof meters === 'number' && meters > 0) {
-      return Math.max(1, Math.round(meters / 1609.344));
+  if (GOOGLE_MAPS_API_KEY) {
+    try {
+      const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${encodeURIComponent(origin)}&destinations=${encodeURIComponent(destination)}&units=imperial&key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}`;
+      const resp = await fetch(url);
+      const data = await resp.json();
+      const meters = data?.rows?.[0]?.elements?.[0]?.distance?.value;
+      if (typeof meters === 'number' && meters > 0) {
+        return Math.max(1, Number((meters / 1609.344).toFixed(1)));
+      }
+    } catch (_) {
+      // Fallback to Valhalla/OSRM/estimate
     }
-  } catch (_) {
-    // Fallback to coordinate/route calculation
   }
+
+  const routeData = await getValhallaTruckRouteData(origin, destination);
+  if (routeData && typeof routeData.miles === 'number' && routeData.miles > 0) {
+    return routeData.miles;
+  }
+
   return null;
 }
 
@@ -804,7 +846,7 @@ function computeQuote(
   const lowerD = cleanD.toLowerCase();
 
   const miles = typeof exactMiles === 'number' && exactMiles > 0
-    ? exactMiles
+    ? Number(exactMiles.toFixed(1))
     : estimateMiles(cleanO, cleanD);
   const kilometers = Math.round(miles * 1.60934);
 
@@ -945,7 +987,6 @@ function computeQuote(
   };
 }
 
-// صرف Valhalla ٹرک روٹنگ کے ذریعے فاصلہ اور وقت نکالنے کا روٹ (index.html سے کال کرنے کے لیے)
 app.post('/api/valhalla-truck-distance', async (req, res) => {
   try {
     const {
@@ -994,7 +1035,6 @@ app.post('/api/valhalla-truck-distance', async (req, res) => {
   }
 });
 
-// USA Address Autocomplete (OpenStreetMap Photon / Nominatim پر مبنی)
 app.get('/api/us-address-suggest', async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
@@ -1048,7 +1088,6 @@ app.post('/api/truck-route', async (req, res) => {
   });
 });
 
-// Live Driver GPS update endpoint for Broker & Shipper map tracking (Valhalla پر مبنی)
 app.post('/api/tracking/update', async (req, res) => {
   try {
     const {
@@ -1119,7 +1158,6 @@ app.post('/api/tracking/update', async (req, res) => {
   }
 });
 
-// Live tracking state fetch for Broker / Shipper map view
 app.get('/api/tracking/:code', async (req, res) => {
   try {
     const cleanCode = String(req.params.code || '').trim().toUpperCase();
@@ -1496,6 +1534,7 @@ app.post('/api/auto-rate', async (req, res) => {
     loadMode = 'Full Load',
     dieselPrice = 3.9,
     miles: inputMiles = null,
+    recalculateDistance = true,
     tollsUsd = null,
     weatherCode = 'clear',
     backhaulState = 'auto',
@@ -1505,8 +1544,13 @@ app.post('/api/auto-rate', async (req, res) => {
   if (!origin || !destination) {
     return res.status(400).json({ error: 'Origin and destination are required.' });
   }
-  const explicitMiles = Number(inputMiles) > 0 ? Number(inputMiles) : null;
-  const apiMiles = explicitMiles || (await getGoogleDistanceMiles(origin, destination));
+
+  const routeData = await getValhallaTruckRouteData(origin, destination, equipmentType, weightLbs);
+  const apiMiles =
+    recalculateDistance !== false
+      ? (routeData?.miles ?? (await getGoogleDistanceMiles(origin, destination)))
+      : (Number(inputMiles) > 0 ? Number(inputMiles) : (routeData?.miles ?? (await getGoogleDistanceMiles(origin, destination))));
+
   return res.json({
     quote: computeQuote(origin, destination, role, weightLbs, equipmentType, loadMode, dieselPrice, apiMiles, {
       tollsUsd,
@@ -1534,6 +1578,7 @@ app.post('/api/loads', async (req, res) => {
       equipmentType = '53 ft Dry Van',
       loadMode = 'Full Load',
       miles: inputMiles = null,
+      recalculateDistance = true,
       tollsUsd = null,
       dieselPrice = 3.9,
       weatherCode = 'clear',
@@ -1552,8 +1597,12 @@ app.post('/api/loads', async (req, res) => {
       return res.status(400).json({ error: 'Valid email, origin, and destination are required.' });
     }
 
-    const explicitMiles = Number(inputMiles) > 0 ? Number(inputMiles) : null;
-    const apiMiles = explicitMiles || (await getGoogleDistanceMiles(origin, destination));
+    const routeData = await getValhallaTruckRouteData(origin, destination, equipmentType, weightLbs);
+    const apiMiles =
+      recalculateDistance !== false
+        ? (routeData?.miles ?? (await getGoogleDistanceMiles(origin, destination)))
+        : (Number(inputMiles) > 0 ? Number(inputMiles) : (routeData?.miles ?? (await getGoogleDistanceMiles(origin, destination))));
+
     const q = computeQuote(origin, destination, normRole, weightLbs, equipmentType, loadMode, dieselPrice, apiMiles, {
       tollsUsd,
       weatherCode,
@@ -1611,7 +1660,7 @@ app.post('/api/loads', async (req, res) => {
       trackingCity: String(origin).trim(),
       driverLocation: null,
       remainingMiles: q.miles,
-      etaMins: null,
+      etaMins: routeData?.durationMins ?? null,
       lastTrackingUpdate: null,
       driverRestMode: false,
     };
