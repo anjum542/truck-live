@@ -519,7 +519,7 @@ function getCommissionPercentByRole(_role) {
   return 7;
 }
 
-function haversineMiles(a, b) {
+function haversineMiles(a, b, roadFactor = 1.22) {
   const toRad = (x) => (x * Math.PI) / 180;
   const R = 3958.8;
   const dLat = toRad(b[0] - a[0]);
@@ -527,7 +527,7 @@ function haversineMiles(a, b) {
   const h =
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLon / 2) ** 2;
-  return Math.max(15, Math.round(2 * R * Math.asin(Math.sqrt(h)) * 1.18));
+  return Math.max(5, Number((2 * R * Math.asin(Math.sqrt(h)) * roadFactor).toFixed(1)));
 }
 
 function resolveCoords(placeText) {
@@ -548,37 +548,12 @@ function resolveCoords(placeText) {
 function estimateMiles(origin, destination) {
   const cleanO = String(origin || '').trim();
   const cleanD = String(destination || '').trim();
-  const lowerO = cleanO.toLowerCase();
-  const lowerD = cleanD.toLowerCase();
-
-  if ((lowerO.includes('new york') || lowerO === 'ny') && (lowerD.includes('new jersey') || lowerD === 'nj')) {
-    return 65;
-  }
-  if ((lowerO.includes('new jersey') || lowerO === 'nj') && (lowerD.includes('new york') || lowerO === 'ny')) {
-    return 65;
-  }
-  if (
-    (lowerO.includes('florida') || lowerO === 'fl' || lowerO.includes(', fl')) &&
-    lowerD.includes('miami')
-  ) {
-    return 187;
-  }
-  if ((lowerO.includes('florida') || lowerO === 'fl') && (lowerD.includes('new jersey') || lowerD === 'nj')) {
-    return 1090;
-  }
-
   const coordsO = resolveCoords(cleanO);
   const coordsD = resolveCoords(cleanD);
   if (coordsO && coordsD) {
-    return haversineMiles(coordsO, coordsD);
+    return haversineMiles(coordsO, coordsD, 1.22);
   }
-
-  const baseHash = Math.abs(
-    (cleanO + '|' + cleanD)
-      .split('')
-      .reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) % 900) + 100, 17)
-  );
-  return Math.max(120, Math.min(2800, baseHash));
+  return 650;
 }
 
 function estimateTollsUsd(origin, destination, miles) {
@@ -589,6 +564,31 @@ function estimateTollsUsd(origin, destination, miles) {
 }
 
 const geocodeCache = new Map();
+
+// US Census Geocoder سے مکمل اسٹریٹ ایڈریس یا زپ کوڈ نکالنا
+async function geocodeViaCensus(addressStr) {
+  try {
+    const url = `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(addressStr)}&benchmark=Public_AR_Current&format=json`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const resp = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const match = data?.result?.addressMatches?.[0];
+    if (match?.coordinates?.y && match?.coordinates?.x) {
+      return {
+        lat: Number(match.coordinates.y),
+        lng: Number(match.coordinates.x),
+        label: match.matchedAddress || addressStr,
+        exact: true,
+      };
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
 
 // مکمل اسٹریٹ ایڈریس یا زپ کوڈ سے Lat/Lon نکالنا
 async function geocodeUsPoint(placeOrCoords) {
@@ -618,15 +618,20 @@ async function geocodeUsPoint(placeOrCoords) {
     return geocodeCache.get(cacheKey);
   }
 
+  // پہلے Nominatim آزمائیں
   try {
     const q = /usa|united states/i.test(str) ? str : `${str}, USA`;
     const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&countrycodes=us&addressdetails=1&format=json&limit=1`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
     const resp = await fetch(url, {
       headers: {
         'User-Agent': 'ZorvikoTruckRouting/1.0 (dispatch@zorviko.local)',
         'Accept-Language': 'en',
       },
+      signal: controller.signal,
     });
+    clearTimeout(timer);
     if (resp.ok) {
       const items = await resp.json();
       if (Array.isArray(items) && items[0]?.lat && items[0]?.lon) {
@@ -641,7 +646,14 @@ async function geocodeUsPoint(placeOrCoords) {
       }
     }
   } catch (_) {
-    // Fallback to built-in city/state coordinates
+    // Fallback to US Census Geocoder
+  }
+
+  // پھر US Census Geocoder آزمائیں
+  const censusHit = await geocodeViaCensus(str);
+  if (censusHit) {
+    geocodeCache.set(cacheKey, censusHit);
+    return censusHit;
   }
 
   const fallback = resolveCoords(str);
@@ -712,36 +724,40 @@ async function getValhallaTruckRouteData(origin, destination, truckType = '53 ft
       units: 'miles',
     };
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    const resp = await fetch(VALHALLA_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const resp = await fetch(VALHALLA_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
 
-    if (resp.ok) {
-      const data = await resp.json();
-      const summary = data?.trip?.summary;
-      if (summary && typeof summary.length === 'number' && summary.length > 0) {
-        const miles = Math.max(1, Number(summary.length.toFixed(1)));
-        return {
-          source: 'valhalla',
-          miles,
-          durationMins: Math.round((summary.time || 0) / 60),
-          tollsUsd: estimateTollsUsd(origin, destination, miles),
-          start: [p1.lat, p1.lng],
-          end: [p2.lat, p2.lng],
-          originLabel: p1.label,
-          destinationLabel: p2.label,
-          shape: data?.trip?.legs?.[0]?.shape || null,
-        };
+      if (resp.ok) {
+        const data = await resp.json();
+        const summary = data?.trip?.summary;
+        if (summary && typeof summary.length === 'number' && summary.length > 0) {
+          const miles = Math.max(1, Number(summary.length.toFixed(1)));
+          return {
+            source: 'valhalla',
+            miles,
+            durationMins: Math.round((summary.time || 0) / 60),
+            tollsUsd: estimateTollsUsd(origin, destination, miles),
+            start: [p1.lat, p1.lng],
+            end: [p2.lat, p2.lng],
+            originLabel: p1.label,
+            destinationLabel: p2.label,
+            shape: data?.trip?.legs?.[0]?.shape || null,
+          };
+        }
       }
+    } catch (_) {
+      // Valhalla unreachable; try OSRM next
     }
 
-    // اگر Valhalla دستیاب نہ ہو تو OSRM سے مکمل کوآرڈینیٹس پر فاصلہ نکالیں
+    // OSRM سے مکمل کوآرڈینیٹس پر فاصلہ نکالیں
     const osrmData = await getOsrmRouteData(p1, p2);
     if (osrmData) {
       return {
@@ -755,7 +771,19 @@ async function getValhallaTruckRouteData(origin, destination, truckType = '53 ft
       };
     }
 
-    return null;
+    // اگر Valhalla اور OSRM دونوں نہ ملیں تو جیوکوڈ شدہ lat/lng سے فاصلہ نکالیں
+    const coordMiles = haversineMiles([p1.lat, p1.lng], [p2.lat, p2.lng], 1.22);
+    return {
+      source: 'coords_haversine',
+      miles: coordMiles,
+      durationMins: Math.round((coordMiles / 55) * 60),
+      tollsUsd: estimateTollsUsd(origin, destination, coordMiles),
+      start: [p1.lat, p1.lng],
+      end: [p2.lat, p2.lng],
+      originLabel: p1.label,
+      destinationLabel: p2.label,
+      shape: null,
+    };
   } catch (_) {
     return null;
   }
@@ -1348,6 +1376,14 @@ app.post('/api/auth/reset-password', async (req, res) => {
     console.error('Reset password error:', err);
     return res.status(500).json({ error: 'Database error while resetting password.' });
   }
+});
+
+app.get('/api/stripe/demo-card', (_req, res) => {
+  return res.json({
+    ok: true,
+    provider: 'STRIPE_DEMO',
+    message: 'Use POST /api/stripe/demo-card with email, cardholderName, and cardInput to attach a demo card.',
+  });
 });
 
 app.post('/api/stripe/demo-card', async (req, res) => {
